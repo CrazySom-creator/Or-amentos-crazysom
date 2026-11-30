@@ -15260,7 +15260,13 @@ async function _gaRemoverEventosDoOrcamentoInterno(driveId, ids, opts){
 //    segurando a data" enquanto o cliente remarca.)
 // • entrando em Venda Ganha -> quem recria é _gaAutoEnviarSeGanha().
 function _gaAoMudarStatusComercial(statusAnterior, statusNovo, driveId, idsExternos, numeroOrc){
-  if(statusAnterior!=='ganha' || statusNovo==='ganha') return;
+  // Venda Perdida limpa a agenda VINDO DE QUALQUER ETAPA — não só de Venda
+  // Ganha. Antes, um orçamento que só tinha PRÉ-RESERVA (negociação) e era
+  // marcado como perdido continuava segurando a data na agenda, porque a
+  // saída só era tratada para quem estava em Venda Ganha.
+  var _saiuDeGanha=(statusAnterior==='ganha' && statusNovo!=='ganha');
+  if(!_saiuDeGanha && statusNovo!=='perdida') return;
+  if(statusNovo==='ganha') return;
   // ADITIVO: os IDs de evento que ele carrega são do orçamento ORIGINAL —
   // apagar aqui derrubaria a agenda do evento inteiro por causa de um
   // complemento que caiu. Só solta a referência local.
@@ -15729,6 +15735,16 @@ function _gaEventoPreReserva(){
 // (persistência de ID em orcAtualGoogleAgenda.preReservaEventId para não
 // duplicar em reenvios), mas nunca é chamado automaticamente.
 async function googleAgendaEnviarPreReserva(){
+  // Venda Perdida não manda nada para a agenda. Era por aqui que um
+  // orçamento perdido voltava para a grade: o usuário clicava em 📅 Agenda,
+  // os três eventos eram criados (com a tarja de liberação pendente) e a
+  // pré-reserva continuava lá, segurando a data de um negócio que caiu.
+  if(typeof comercialStatus!=='undefined' && comercialStatus==='perdida'){
+    alert('⚠️ VENDA PERDIDA\n\nEste orçamento está marcado como Venda Perdida — ele não entra no Google Agenda.\n\n'
+      +'Se o negócio voltou, mude o Acompanhamento Comercial para Em Negociação ou Venda Ganha e envie de novo.\n\n'
+      +'Se ainda houver evento dele na agenda, use Conciliação de Agenda > 🧹 Limpar Agenda.');
+    return;
+  }
   var faltando=[];
   if(!gv('f-cliente')) faltando.push('Nome do cliente');
   if(!gv('f-dia')) faltando.push('Dia do evento');
@@ -15791,6 +15807,16 @@ async function googleAgendaEnviarPreReserva(){
 
 async function googleAgendaEnviarOS(){
   if(_bloqueadoSemAprovacao())return;
+  // Venda Perdida não manda nada para a agenda. Era por aqui que um
+  // orçamento perdido voltava para a grade: o usuário clicava em 📅 Agenda,
+  // os três eventos eram criados (com a tarja de liberação pendente) e a
+  // pré-reserva continuava lá, segurando a data de um negócio que caiu.
+  if(typeof comercialStatus!=='undefined' && comercialStatus==='perdida'){
+    alert('⚠️ VENDA PERDIDA\n\nEste orçamento está marcado como Venda Perdida — ele não entra no Google Agenda.\n\n'
+      +'Se o negócio voltou, mude o Acompanhamento Comercial para Em Negociação ou Venda Ganha e envie de novo.\n\n'
+      +'Se ainda houver evento dele na agenda, use Conciliação de Agenda > 🧹 Limpar Agenda.');
+    return;
+  }
   // A partir daqui a Liberação de Montagem NÃO bloqueia mais o envio à
   // Agenda (pedido do usuário) — quando pendente, os títulos dos eventos
   // já saem prefixados com a tarja (ver _gaEventosDisponiveis() acima).
@@ -20484,8 +20510,9 @@ async function _fkMudarEtapaRapido(driveId, novaEtapa){
   var novoDados = await _funilPatchOrcamento(driveId, function(dados){
     // Saindo de Venda Ganha: os IDs saem do documento junto (os eventos são
     // apagados da agenda logo abaixo).
-    if(_etapaAntes==='ganha' && novaEtapa!=='ganha' && dados.googleAgenda){
+    if(dados.googleAgenda && (novaEtapa==='perdida' || (_etapaAntes==='ganha' && novaEtapa!=='ganha'))){
       ['montagemEventId','eventoEventId','desmontagemEventId'].forEach(function(k){ delete dados.googleAgenda[k]; });
+      // Perdida solta também a pré-reserva: a data deixa de ficar segurada.
       if(novaEtapa==='perdida') delete dados.googleAgenda.preReservaEventId;
     }
     dados.comercialStatus = novaEtapa;
@@ -21054,7 +21081,7 @@ async function fkMudarEtapaComSalvamento(etapa, motivo, obs){
   var _etapaAntesT = (_orcAntesT && _orcAntesT.dados && _orcAntesT.dados.comercialStatus) || '';
   var _idsAgendaT = Object.assign({}, (_orcAntesT && _orcAntesT.dados && _orcAntesT.dados.googleAgenda) || {});
   var novoDados = await _funilPatchOrcamento(driveIdAlvo, function(dados){
-    if(_etapaAntesT==='ganha' && etapa!=='ganha' && dados.googleAgenda){
+    if(dados.googleAgenda && (etapa==='perdida' || (_etapaAntesT==='ganha' && etapa!=='ganha'))){
       ['montagemEventId','eventoEventId','desmontagemEventId'].forEach(function(k){ delete dados.googleAgenda[k]; });
       if(etapa==='perdida') delete dados.googleAgenda.preReservaEventId;
     }
