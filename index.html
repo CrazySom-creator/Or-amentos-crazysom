@@ -25780,8 +25780,14 @@ function _resRankingConsultores(consultoresCfg, geralCfg, ano, mm, ganhosTodos, 
       ? _metaValorConsultorRealizadoEventoMes(consultoresCfg,nome,mesAno,autoValor)
       : _metaValorConsultorRealizadoMes(consultoresCfg,nome,mesAno,autoValor);
     var pct=meta>0?Math.round(realizado/meta*100):(realizado>0?100:0);
-    return {nome:nome,meta:meta,realizado:realizado,pct:pct};
-  });
+    return {nome:nome,meta:meta,realizado:realizado,pct:pct,
+            ativo:_metaConsultorMesAtivo(consultoresCfg,nome,mm)};
+  // Quem está inativo no mês e não tem nada realizado nele sai do ranking —
+  // é o consultor desligado da empresa (ou que ainda não tinha entrado).
+  // Sem isto ele aparecia com 0% e entrava nos "abaixo de 70%" dos
+  // Destaques pra Reunião, como a diretoria viu com a Jéssica em Nov/2026.
+  // Quem saiu no meio do mês, mas entregou algo nele, continua aparecendo.
+  }).filter(function(r){ return r.ativo || r.realizado>0; });
   lista.sort(function(a,b){ return b.pct-a.pct || b.realizado-a.realizado; });
   return lista;
 }
@@ -26043,6 +26049,36 @@ function metasAoVivoAtualizarMesAtivoConsultor(el){
   cfg.mesesAtivos[cons]=cfg.mesesAtivos[cons]||{};
   cfg.mesesAtivos[cons][mm]=el.checked;
   metasRenderizarAba(_metasAbaAtual);
+}
+
+// Desliga um consultor das METAS a partir de um mês (inclusive): os meses
+// dali pra frente, deste ano e dos anos seguintes já configurados, ficam
+// inativos. O histórico anterior NÃO é tocado — o que ele vendeu e entregou
+// continua somando no ano, no ticket médio e nos relatórios; ele só deixa de
+// ter meta, de aparecer no ranking do mês e nos Destaques pra Reunião.
+// Usado quando alguém é desligado da empresa (ver admBloquear).
+async function _metasDesligarConsultor(nome, ano, mesNum){
+  if(!nome) return 0;
+  if(!_metasDados || !Object.keys(_metasDados).length) await metasCarregar();
+  var mudou=0;
+  Object.keys(_metasDados||{}).forEach(function(a){
+    var cfg=_metasDados[a] && _metasDados[a].consultores;
+    if(!cfg) return;
+    if((cfg.selecionados||[]).indexOf(nome)<0) return;
+    if(Number(a)<Number(ano)) return;                 // anos passados: intocados
+    var deMes=(Number(a)>Number(ano))?1:Number(mesNum);
+    cfg.mesesAtivos=cfg.mesesAtivos||{};
+    cfg.mesesAtivos[nome]=cfg.mesesAtivos[nome]||{};
+    for(var m=deMes;m<=12;m++){
+      var mm=(m<10?'0':'')+m;
+      if(cfg.mesesAtivos[nome][mm]!==false){ cfg.mesesAtivos[nome][mm]=false; mudou++; }
+    }
+  });
+  if(mudou){
+    try{ await fbDb.collection('config').doc('metas').set({anos:_metasDados}); }
+    catch(e){ console.warn('_metasDesligarConsultor:',e); throw e; }
+  }
+  return mudou;
 }
 
 function metasRenderizarAba(aba){
@@ -37013,7 +37049,27 @@ async function admBloquear(i){
     USUARIOS[i]=Object.assign({},u,{bloqueado:vaiBloquear});
     await _salvarNomesConsultoresPublico(); // remove/devolve o nome nos dropdowns de seleção
     renderAdmList();
-    alert(vaiBloquear ? '🔒 "'+u.nome+'" foi bloqueado. O histórico dele continua intacto.' : '🔓 "'+u.nome+'" foi desbloqueado.');
+    // Bloquear o login não bastava: o nome continuava com meta nas Metas e
+    // aparecia no ranking e nos Destaques pra Reunião zerado, como se fosse
+    // um consultor em falta. Aqui o desligamento também encerra a meta, a
+    // partir do mês escolhido, sem apagar nada do que ele já fez.
+    var _metasMsg='';
+    if(vaiBloquear){
+      var _hoje=new Date();
+      var _ano=_hoje.getFullYear(), _mes=_hoje.getMonth()+1;
+      var _MES=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+      if(confirm('Encerrar também a meta de "'+u.nome+'" a partir de '+_MES[_mes-1]+'/'+_ano+'?\n\n'
+        +'De '+_MES[_mes-1]+' em diante ele deixa de ter meta e sai do ranking e dos Destaques da Apresentação.\n'
+        +'Tudo o que ele vendeu e entregou até aqui continua somando normalmente nos relatórios.\n\n'
+        +'Se ele saiu no mês passado, responda OK e depois ajuste o mês na aba Metas > Consultores.')){
+        try{
+          var _n=await _metasDesligarConsultor(u.nome,_ano,_mes);
+          _metasMsg=_n?('\n\n📉 Meta encerrada a partir de '+_MES[_mes-1]+'/'+_ano+'.')
+                      :('\n\n(Ele não tinha meta configurada — nada a encerrar.)');
+        }catch(e){ _metasMsg='\n\n⚠️ Não consegui encerrar a meta: '+e.message+' — ajuste em Metas > Consultores.'; }
+      }
+    }
+    alert(vaiBloquear ? '🔒 "'+u.nome+'" foi bloqueado. O histórico dele continua intacto.'+_metasMsg : '🔓 "'+u.nome+'" foi desbloqueado.\n\nSe ele tinha meta encerrada, remarque os meses em Metas > Consultores.');
   }catch(e){
     alert('❌ Erro ao '+(vaiBloquear?'bloquear':'desbloquear')+': '+e.message);
   }
