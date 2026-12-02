@@ -2764,6 +2764,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
     <iframe id="log-os-iframe" style="width:100%;height:75vh;border:1px solid var(--border);border-radius:6px;background:#eee"></iframe>
     <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
       <button class="btn btn-o btn-sm" onclick="document.getElementById('log-os-ov').classList.remove('open')">Fechar</button>
+      <button class="btn btn-b btn-sm" id="log-os-gestao-btn" style="display:none" onclick="logOsAlternarGestao()">🚚 Ver OS Gestão</button>
       <button class="btn btn-r btn-sm" id="log-os-abrir-btn">📂 Abrir Orçamento Completo</button>
     </div>
   </div>
@@ -3910,7 +3911,8 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
     <button class="btn btn-o" onclick="abrirTipo()" title="Gerar PDF do orçamento">📄 PDF</button>
     <button class="btn btn-o" id="btn-download" onclick="downloadPDF()" title="Baixar o PDF gerado">⬇️ Download</button>
     <button class="btn btn-o" id="btn-contrato" onclick="abrirPreviewContrato()" title="Pré-visualizar e editar dados antes de gerar o contrato em PDF">📝 Contrato</button>
-    <button class="btn btn-o" id="btn-os" onclick="gerarOS()" title="Gerar Ordem de Serviço">📋 OS</button>
+    <button class="btn btn-o" id="btn-os" onclick="gerarOS()" title="Gerar a Ordem de Serviço da Equipe — equipamentos e serviços, sem valores nem custos de logística">📋 OS Equipe</button>
+    <button class="btn btn-o" id="btn-os-gestao" onclick="gerarOSGestao()" style="display:none" title="Gerar a Ordem de Serviço de Gestão — a OS da equipe + a logística completa (montagem, desmontagem, carregadores, alimentação, frete…) com quantidades e valores. Só para a gestão de logística.">🚚 OS Gestão</button>
     <button class="btn btn-b" id="btn-agenda" onclick="googleAgendaEnviarOS()" title="Enviar Montagem/Evento/Desmontagem para o Google Agenda da empresa">📅 Agenda</button>
     <button class="btn btn-o" onclick="googleAgendaEnviarPreReserva()" title="Criar/atualizar uma pré-reserva manual (PRÉ-RESERVA: Cliente) no Google Agenda, cobrindo a data do evento — use para negociações avançadas antes de fechar a venda">📌 Pré-Agenda</button>
     <button class="btn btn-g" onclick="salvar()" title="Salvar uma cópia local (.json) no seu computador">💾 Salvar Local</button>
@@ -8566,7 +8568,7 @@ async function logout(forcado){
 // mostrar a mensagem — impedir o clique via pointer-events some com o
 // tooltip nativo do title, que é útil aqui) e, se clicados, mostram o aviso
 // e abortam a ação sem executar nada. ──
-var BOTOES_TRAVADOS_APROVACAO=['btn-download','btn-contrato','btn-os','btn-agenda'];
+var BOTOES_TRAVADOS_APROVACAO=['btn-download','btn-contrato','btn-os','btn-os-gestao','btn-agenda'];
 function _bloqueadoSemAprovacao(){
   if(aprovStatus!=='aprovado'){
     var si=SI[aprovStatus]||SI.rascunho;
@@ -8576,6 +8578,7 @@ function _bloqueadoSemAprovacao(){
   return false;
 }
 function atualizarBotoesBloqueioAprovacao(){
+  try{ _osGestaoAtualizarBotao(); }catch(e){}
   var travado=aprovStatus!=='aprovado';
   BOTOES_TRAVADOS_APROVACAO.forEach(function(id){
     var el=document.getElementById(id);
@@ -14001,7 +14004,44 @@ function downloadPDF(){
   w.document.close();
 }
 
-async function gerarOS(){
+/* ══════════════════════════════════════════════════════════════════════════
+   OS EQUIPE x OS GESTÃO
+   ──────────────────────────────────────────────────────────────────────────
+   "quero que apareça na OS essa logística mas somente para o Gestor de
+   logística, ou seja crie uma ordem de serviço de gestão e renomeie ordem
+   de serviço equipe no que já existe".
+
+   • OS EQUIPE — a OS de sempre: vai para a montagem, sem valor nenhum e sem
+     as linhas de custo da Logística (Montagem, Carregadores, Frete…).
+   • OS GESTÃO — a mesma OS + um quadro com TODA a Logística do evento
+     (aditivos fechados incluídos): quantidade, valor unitário, diárias e
+     total. Documento interno.
+
+   Quem vê a OS Gestão: Administrador, Gerente e Diretor sempre; dos demais,
+   o cargo marcado em Admin > Permissões por Cargo ("Pode gerar a OS de
+   Gestão"). Enquanto ninguém configurar, cargo com "Logística" no nome já
+   vem liberado; todos os outros, não.
+   ══════════════════════════════════════════════════════════════════════════ */
+function osGestaoPermitida(){
+  if(!usuarioAtual) return false;
+  if(['adm','gerente','diretor'].indexOf(usuarioAtual.nivel)>=0) return true;
+  var cargo=typeof _cargoEfetivo==='function'?_cargoEfetivo(usuarioAtual):(usuarioAtual.cargo||'');
+  var p=cargo&&_permissoes&&_permissoes[cargo];
+  if(p && p['os-gestao']!==undefined) return p['os-gestao']===true;
+  return _osGestaoPadraoCargo(cargo);
+}
+function _osGestaoPadraoCargo(cargo){ return /log[ií]stica/i.test(String(cargo||'')); }
+function _osGestaoAtualizarBotao(){
+  var b=document.getElementById('btn-os-gestao');
+  if(b) b.style.display=osGestaoPermitida()?'':'none';
+}
+function gerarOSGestao(){
+  if(!osGestaoPermitida()){ alert('🔒 A OS de Gestão é só para a gestão de logística.\n\nPeça ao administrador para liberar em Admin > Permissões por Cargo.'); return; }
+  return gerarOS(true);
+}
+
+async function gerarOS(gestao){
+  gestao=(gestao===true) && osGestaoPermitida();
   if(_bloqueadoSemAprovacao())return;
   // A partir daqui a Liberação de Montagem NÃO bloqueia mais a emissão da
   // OS (pedido do usuário) — quando pendente, uma tarja é inserida no topo
@@ -14033,7 +14073,7 @@ async function gerarOS(){
   var w=window.open('','_blank');
   if(!w){alert('⚠️ Pop-up bloqueado!');return;}
   w.document.open();
-  w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>OS – Crazy Som</title></head>'
+  w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+(gestao?'OS Gestão':'OS Equipe')+' – Crazy Som</title></head>'
     +'<body style="font-family:Segoe UI,Arial,sans-serif;padding:34px;text-align:center;color:#555">'
     +'<div style="font-size:15px">⏳ Montando a Ordem de Serviço...</div>'
     +'<div style="font-size:12px;margin-top:8px;color:#999">Conferindo se este evento tem aditivos fechados.</div></body></html>');
@@ -14050,9 +14090,9 @@ async function gerarOS(){
     avisoAd='⚠️ Não foi possível conferir os aditivos deste evento — a OS saiu só com os itens deste orçamento.';
   }
 
-  var osHTML=_montarOSHtml(formOS, dadosOS, avisoAd);
+  var osHTML=_montarOSHtml(formOS, dadosOS, avisoAd, {gestao:gestao});
   w.document.open();w.document.write(osHTML);w.document.close();
-  if(avisoAd) driveStatus('📋 OS gerada. '+avisoAd, 'ok');
+  if(avisoAd) driveStatus('📋 '+(gestao?'OS Gestão':'OS Equipe')+' gerada. '+avisoAd, 'ok');
 }
 
 // Monta o HTML completo da OS (Ordem de Serviço) para impressão — SEM
@@ -14065,7 +14105,43 @@ async function gerarOS(){
 // getForm()/getDadosCompletos() do orçamento atualmente aberto; a Logística
 // chama com o form/dados de um item de _dashDados (que não precisa estar
 // aberto na tela).
-function _montarOSHtml(form, dadosCompletos, avisoAditivos){
+// Quadro da OS Gestão: TODAS as linhas da Logística (inclusive as que a OS
+// Equipe esconde), com quantidade, valor unitário, diárias e total.
+function _osBlocoGestaoLogistica(st){
+  var sec=st&&st.logistica;
+  var ambs=(sec&&sec.ambientes)||[{id:'default',nome:'Geral'}];
+  var ids=ambs.map(function(a){ return a.id; });
+  Object.keys((sec&&sec.rows)||{}).forEach(function(k){ if(ids.indexOf(k)<0){ ids.push(k); ambs=ambs.concat([{id:k,nome:k}]); } });
+  var multi=ambs.filter(function(a){ return ((sec&&sec.rows&&sec.rows[a.id])||[]).length; }).length>1
+         || ambs.some(function(a){ return a.id!=='default' && ((sec&&sec.rows&&sec.rows[a.id])||[]).length; });
+  var corpo='', total=0, n=0;
+  function moeda(v){ return 'R$ '+(Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  ambs.forEach(function(a){
+    var rows=((sec&&sec.rows&&sec.rows[a.id])||[]).filter(function(r){ return r && (Number(r.qty)||0)>0; });
+    if(!rows.length) return;
+    if(multi) corpo+='<tr><td colspan="5" style="background:#eee;font-weight:bold;padding:4px 8px;font-size:11px;-webkit-print-color-adjust:exact;print-color-adjust:exact">🏢 '+eh(a.nome||a.id)+'</td></tr>';
+    rows.forEach(function(r){
+      var t=0; try{ t=rowTot(r); }catch(e){ t=(Number(r.qty)||0)*(Number(r.val)||0)*(Number(r.diaria)||1); }
+      total+=t; n++;
+      var selo=r._adit?('<span class="selo-adit">'+eh(r._adit)+'</span> '):'';
+      corpo+='<tr><td class="qtd">'+eh(r.qty)+'x</td><td class="item">'+selo+eh(r.name||'')+'</td>'
+        +'<td style="text-align:right;padding:4px 7px;font-size:11px;border-bottom:1px solid #ddd">'+moeda(r.val)+'</td>'
+        +'<td style="text-align:center;padding:4px 7px;font-size:11px;border-bottom:1px solid #ddd">'+eh(r.diaria||1)+'</td>'
+        +'<td style="text-align:right;padding:4px 7px;font-size:11px;font-weight:bold;border-bottom:1px solid #ddd">'+moeda(t)+'</td></tr>';
+    });
+  });
+  if(!n) corpo='<tr><td colspan="5" style="padding:10px;text-align:center;color:#888;font-size:11px">Nenhum item de logística lançado neste orçamento.</td></tr>';
+  return '<div class="xt">🚚 LOGÍSTICA DO EVENTO — GESTÃO</div>'
+    +'<div class="xh">Equipe de montagem e desmontagem, carregadores, alimentação, frete e demais custos de logística lançados no orçamento.</div>'
+    +'<table class="eq"><thead><tr><th style="width:48px">QTD</th><th>DESCRIÇÃO</th><th style="width:95px;text-align:right">VALOR UNIT.</th><th style="width:60px;text-align:center">DIÁRIAS</th><th style="width:105px;text-align:right">TOTAL</th></tr></thead><tbody>'
+    +corpo
+    +(n?'<tr><td colspan="4" style="text-align:right;padding:6px 7px;font-size:12px;font-weight:900">TOTAL LOGÍSTICA (s/ imposto)</td><td style="text-align:right;padding:6px 7px;font-size:12px;font-weight:900;color:#c0001a">'+moeda(total)+'</td></tr>':'')
+    +'</tbody></table>';
+}
+
+function _montarOSHtml(form, dadosCompletos, avisoAditivos, opts){
+  opts=opts||{};
+  var gestao=!!opts.gestao;
   form=form||{};
   dadosCompletos=dadosCompletos||{};
   var st=dadosCompletos.state||{};
@@ -14119,11 +14195,12 @@ function _montarOSHtml(form, dadosCompletos, avisoAditivos){
   }
   var extras=Array(15).fill('<tr><td colspan="3" style="height:23px;border-bottom:1px solid var(--border)">&nbsp;</td></tr>').join('');
   return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><style>*{box-sizing:border-box;margin:0;padding:0;font-family:Calibri,Arial,sans-serif}body{background:#eee;padding:18px}.bar{background:#111;padding:9px 14px;border-radius:5px;display:flex;gap:9px;align-items:center;margin-bottom:14px}.bar span{color:#aaa;font-size:12px;flex:1}.bar button{padding:7px 15px;border:none;border-radius:4px;cursor:pointer;font-size:12px;font-weight:700}.br{background:#c0001a;color:#fff}.bd{background:#444;color:#fff}.page{background:#fff;width:210mm;margin:0 auto;padding:13mm 13mm 17mm;box-shadow:0 4px 18px rgba(0,0,0,.2)}.hdr{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:9px;border-bottom:3px solid #c0001a;margin-bottom:11px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.hdr h1{font-size:21px;font-weight:900;color:#c0001a}.hr{text-align:right}.hr .os{font-size:17px;font-weight:900}.hr .osn{font-size:14px;font-weight:bold;color:#c0001a}.hr .osd{font-size:11px;color:#888}.info{background:#f7f7f7;border:1px solid #ddd;border-radius:3px;padding:7px 11px;margin-bottom:11px}.info table{width:100%;border-collapse:collapse}.info td{padding:2px 5px;font-size:11px;vertical-align:top}.info .lbl{font-weight:bold;color:#555;width:125px;white-space:nowrap}table.eq{width:100%;border-collapse:collapse;margin-bottom:3px}table.eq th{background:#111;color:#fff;padding:4px 7px;font-size:11px;text-transform:uppercase;text-align:left;-webkit-print-color-adjust:exact;print-color-adjust:exact}.qtd{width:46px;padding:3px 7px;border:1px solid #e0e0e0;font-weight:bold;text-align:center;font-size:12px;vertical-align:top}.item{padding:3px 7px;border:1px solid #e0e0e0;font-size:11px}.chk{width:30px;padding:3px 7px;border:1px solid #e0e0e0;text-align:center;font-size:13px}.xt{font-size:12px;font-weight:bold;color:#c0001a;border-bottom:2px solid #c0001a;padding-bottom:3px;margin:16px 0 4px;text-transform:uppercase}.obs-os{background:#fff8e1;border:2px solid #ff6f00;border-radius:5px;padding:9px 13px;margin:12px 0 0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.obs-os .obs-os-title{font-size:10px;font-weight:900;color:#ff6f00;text-transform:uppercase;letter-spacing:1px;margin-bottom:5px;display:flex;align-items:center;gap:5px}.obs-os .obs-os-body{font-size:11px;color:#3e2000;white-space:pre-wrap;line-height:1.6}.xh{font-size:11px;color:#888;margin-bottom:5px}table.ext{width:100%;border-collapse:collapse}table.ext th{background:#555;color:#fff;padding:4px 7px;font-size:11px;text-transform:uppercase;text-align:left;-webkit-print-color-adjust:exact;print-color-adjust:exact}.assin{display:flex;gap:18px;margin-top:26px}.assin-box{flex:1;text-align:center}.aline{border-top:1px solid #444;padding-top:4px;font-size:11px;color:#555;margin-top:30px}.foot{margin-top:14px;border-top:1px solid #ddd;padding-top:5px;font-size:11px;color:#aaa;text-align:center}.tarja-montagem-pendente{background:#ff6f00;color:#fff;font-weight:900;font-size:12px;text-transform:uppercase;letter-spacing:.5px;text-align:center;padding:8px 12px;border-radius:4px;margin-bottom:11px;-webkit-print-color-adjust:exact;print-color-adjust:exact}@media print{body{background:#fff;padding:0}.bar{display:none}.page{box-shadow:none;margin:0;padding:11mm 11mm 14mm;width:100%}.tarja-montagem-pendente{-webkit-print-color-adjust:exact;print-color-adjust:exact}}.selo-adit{background:#3949ab;color:#fff;font-size:9px;font-weight:900;letter-spacing:.4px;padding:1px 5px;border-radius:3px;margin-right:3px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.faixa-adit{background:#e8eaf6;border:1px solid #9fa8da;border-left:4px solid #3949ab;color:#1a237e;font-size:11px;padding:7px 11px;border-radius:4px;margin-bottom:10px;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+ANX_OS_CSS+'</style></head><body>'
-    +'<div class="bar"><span>📋 OS – Crazy Som</span><button class="br" onclick="window.print()">🖨️ Imprimir</button><button class="bd" onclick="window.close()">✕</button></div>'
+    +'<div class="bar"><span>'+(gestao?'🚚 OS Gestão':'📋 OS Equipe')+' – Crazy Som</span><button class="br" onclick="window.print()">🖨️ Imprimir</button><button class="bd" onclick="window.close()">✕</button></div>'
     +'<div class="page">'
     +(_montagemTarjaTextoDe(form,dadosCompletos)?'<div class="tarja-montagem-pendente">⚠️ LIBERAÇÃO DE MONTAGEM PENDENTE — '+eh(_montagemTarjaTextoDe(form,dadosCompletos))+'</div>':'')
+    +(gestao?'<div style="background:#fdecea;border:1px solid #c0001a;border-left:5px solid #c0001a;color:#7f0000;font-size:11px;padding:7px 11px;border-radius:4px;margin-bottom:10px;-webkit-print-color-adjust:exact;print-color-adjust:exact"><b>🔒 DOCUMENTO INTERNO — GESTÃO DE LOGÍSTICA.</b> Traz valores e custos. Para a equipe de montagem, use a <b>OS Equipe</b>.</div>':'')
     +(avisoAditivos?'<div class="faixa-adit"><b>➕ OS do evento, com aditivos.</b> '+eh(avisoAditivos)+'</div>':'')
-    +'<div class="hdr"><div><h1>CRAZY SOM</h1><p style="font-size:11px;color:var(--text-muted);margin-top:2px">Audiovisual e Estrutura | (51) 3428-5053 | CNPJ: 10.909.827/0001-76</p></div><div class="hr"><div class="os">ORDEM DE SERVIÇO</div><div class="osn">'+(form['f-num']||'—')+'</div><div class="osd">Emissão: '+dataorc+'</div></div></div>'
+    +'<div class="hdr"><div><h1>CRAZY SOM</h1><p style="font-size:11px;color:var(--text-muted);margin-top:2px">Audiovisual e Estrutura | (51) 3428-5053 | CNPJ: 10.909.827/0001-76</p></div><div class="hr"><div class="os">ORDEM DE SERVIÇO</div><div style="font-size:11px;font-weight:900;letter-spacing:1px;color:'+(gestao?'#fff;background:#c0001a;padding:1px 6px;border-radius:3px;display:inline-block;-webkit-print-color-adjust:exact;print-color-adjust:exact':'#111')+'">'+(gestao?'GESTÃO':'EQUIPE')+'</div><div class="osn">'+(form['f-num']||'—')+'</div><div class="osd">Emissão: '+dataorc+'</div></div></div>'
     +'<div class="info"><table>'
     +(form['f-nome-evento']?'<tr><td class="lbl">Evento:</td><td colspan="3" style="font-size:13px;font-weight:900;color:#c0001a">'+eh(form['f-nome-evento'])+'</td></tr>':'')
     +'<tr><td class="lbl">Cliente:</td><td><b>'+(form['f-cliente']||'—')+'</b></td><td class="lbl">Consultor:</td><td>'+(form['f-cons']||'—')+'</td></tr>'
@@ -14134,6 +14211,7 @@ function _montarOSHtml(form, dadosCompletos, avisoAditivos){
     +(form['f-resp']?'<tr><td class="lbl">Resp. no Local:</td><td colspan="3"><b>'+eh(form['f-resp'])+'</b></td></tr>':'')
     +'</table></div>'
     +'<table class="eq"><thead><tr><th style="width:48px">QTD</th><th>EQUIPAMENTO / SERVIÇO</th><th style="width:30px;text-align:center">✓</th></tr></thead><tbody>'+corpoOS+'</tbody></table>'
+    +(gestao?_osBlocoGestaoLogistica(st):'')
     +'<div class="xt">📝 MATERIAIS EXTRAS</div><div class="xh">Cabos, adaptadores, consumíveis e demais itens:</div>'
     +'<table class="ext"><thead><tr><th style="width:48px">QTD</th><th>DESCRIÇÃO</th><th style="width:30px;text-align:center">✓</th></tr></thead><tbody>'+extras+'</tbody></table>'
     +(form['f-obs-os']?'<div class="obs-os">'+'<div class="obs-os-title">🔧 OBSERVAÇÕES PARA MONTAGEM</div>'+'<div class="obs-os-body">'+eh(form['f-obs-os'])+'</div>'+'</div>':'')
@@ -28206,6 +28284,23 @@ function _logRenderizarMes(){
 // Por ser a OS real, não tem NENHUMA informação financeira (pedido do
 // usuário: "retire as informações financeiras") — a OS nunca teve preços,
 // é um documento técnico pra equipe de montagem/logística.
+// Preview da OS na Logística: abre na OS Equipe; quem pode alterna para a
+// OS Gestão sem sair do popup.
+var _logOsUlt=null;
+function _logOsDesenhar(){
+  if(!_logOsUlt) return;
+  if(_logOsUlt.gestao && !osGestaoPermitida()) _logOsUlt.gestao=false;
+  var fr=document.getElementById('log-os-iframe');
+  if(fr) fr.srcdoc=_montarOSHtml(_logOsUlt.form, _logOsUlt.dados, _logOsUlt.aviso, {gestao:_logOsUlt.gestao});
+  var b=document.getElementById('log-os-gestao-btn');
+  if(b){ b.style.display=osGestaoPermitida()?'':'none'; b.textContent=_logOsUlt.gestao?'📋 Ver OS Equipe':'🚚 Ver OS Gestão'; }
+}
+function logOsAlternarGestao(){
+  if(!_logOsUlt) return;
+  if(!_logOsUlt.gestao && !osGestaoPermitida()) return;
+  _logOsUlt.gestao=!_logOsUlt.gestao;
+  _logOsDesenhar();
+}
 function logAbrirPreviewOS(driveId){
   // _logItens só existe depois que a Agenda foi desenhada, e é a lista DELA,
   // já filtrada por consultor e pelas caixas de Fechados/Pré-reservados.
@@ -28221,7 +28316,8 @@ function logAbrirPreviewOS(driveId){
   var f=it.o.form||{};
   document.getElementById('log-os-titulo').textContent=eh(f['f-cliente']||'Orçamento')+(f['f-nome-evento']?' — '+eh(f['f-nome-evento']):'')+' — OS '+(f['f-num']||'');
   var _frame=document.getElementById('log-os-iframe');
-  _frame.srcdoc=_montarOSHtml(it.o.form, it.o.dados);
+  _logOsUlt={driveId:driveId, form:it.o.form, dados:it.o.dados, aviso:'', gestao:false};
+  _logOsDesenhar();
   // Mesma OS da impressão: busca os aditivos fechados e redesenha quando
   // chegarem (a pré-visualização não pode mostrar menos que o documento).
   (function(itLocal, frame){
@@ -28232,7 +28328,10 @@ function logAbrirPreviewOS(driveId){
         var aviso='';
         if(r.entraram.length) aviso='Inclui os itens do(s) aditivo(s) '+r.entraram.join(', ')+'.';
         if(r.fora.length) aviso+=(aviso?' ':'')+'Fora da OS por ainda não estarem em Venda Ganha: '+r.fora.join(', ')+'.';
-        if(frame) frame.srcdoc=_montarOSHtml(r.form, r.dados, aviso);
+        if(_logOsUlt && _logOsUlt.driveId===itLocal.o.driveId){
+          _logOsUlt.form=r.form; _logOsUlt.dados=r.dados; _logOsUlt.aviso=aviso;
+          _logOsDesenhar();
+        }
       }catch(e){ console.warn('preview OS (aditivos):',e); }
     }).catch(function(e){ console.warn('preview OS (aditivos):',e); });
   })(it, _frame);
@@ -32790,6 +32889,8 @@ async function permSalvar(){
   if(anxDelEl) _permissoes[cargo]['excluir-anexo']=anxDelEl.checked;
   var abcImpEl=document.getElementById('perm-abc-importar');
   if(abcImpEl) _permissoes[cargo]['abc-importar']=abcImpEl.checked;
+  var osGesEl=document.getElementById('perm-os-gestao');
+  if(osGesEl) _permissoes[cargo]['os-gestao']=osGesEl.checked;
   try{ localStorage.setItem('crazySomPerm',JSON.stringify(_permissoes)); }catch(e){}
   var btn=document.querySelector('#admpane-permissoes button[onclick="permSalvar()"]');
   if(btn){btn.textContent='⏳ Salvando...';btn.disabled=true;}
@@ -32977,6 +33078,7 @@ function aplicarPermissoes(){
     el.disabled=!ok;
     el.style.opacity=ok?'':'0.4';
   });
+  try{ _osGestaoAtualizarBotao(); }catch(e){}
 }
 
 function dashTemAcesso(dashId){
@@ -33071,6 +33173,12 @@ function permRenderizar(){
     +'<input type="checkbox" id="perm-excluir-anexo"'+(perm['excluir-anexo']===true?' checked':'')+' style="width:14px;height:14px;cursor:pointer"> 🗑️ Pode Excluir Anexos'
     +'</label>'
     +'<div style="font-size:10px;color:var(--text-muted);margin-top:4px;margin-left:22px">Permite apagar um arquivo anexado ao orçamento. A exclusão é DEFINITIVA — o arquivo sai do servidor e não tem como recuperar. Vem DESMARCADA por padrão. Gerência, Diretoria e Administradores já podem sempre.</div>'
+    +'</div>'
+    +'<div style="background:#1a0d06;border:1px solid #c0001a;border-radius:6px;padding:10px 12px;margin-bottom:10px">'
+    +'<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:11px;color:#ff8a80;font-weight:800;text-transform:uppercase">'
+    +'<input type="checkbox" id="perm-os-gestao"'+((perm['os-gestao']===undefined?_osGestaoPadraoCargo(cargo):perm['os-gestao']===true)?' checked':'')+' style="width:14px;height:14px;cursor:pointer"> 🚚 Pode Gerar a OS de Gestão'
+    +'</label>'
+    +'<div style="font-size:10px;color:var(--text-muted);margin-top:4px;margin-left:22px">Libera o botão "🚚 OS Gestão": a OS da equipe mais a Logística completa do evento (montagem, desmontagem, carregadores, alimentação, frete…) com quantidades e valores. Vem MARCADA só para cargos com "Logística" no nome; nos demais, DESMARCADA. Administrador, Gerente e Diretor sempre podem.</div>'
     +'</div>'
     +'<div style="background:#200b0b;border:1px solid #c62828;border-radius:6px;padding:10px 12px;margin-bottom:10px">'
     +'<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:11px;color:#ef5350;font-weight:800;text-transform:uppercase">'
@@ -37945,7 +38053,7 @@ function osModGerarOS(lista, janela){
 
     return '<div class="page" style="'+pageBreak+'">'
       +'<div class="hdr"><div><h1>CRAZY SOM</h1><p style="font-size:11px;color:var(--text-muted);margin-top:2px">Audiovisual e Estrutura | (51) 3428-5053 | CNPJ: 10.909.827/0001-76</p></div>'
-      +'<div class="hr"><div class="os">ORDEM DE SERVIÇO</div><div class="osn">'+num+'</div><div class="osd">Emissão: '+dataorc+'</div></div></div>'
+      +'<div class="hr"><div class="os">ORDEM DE SERVIÇO</div><div style="font-size:11px;font-weight:900;letter-spacing:1px;color:#111">EQUIPE</div><div class="osn">'+num+'</div><div class="osd">Emissão: '+dataorc+'</div></div></div>'
       +'<div class="info"><table>'
       +'<tr><td class="lbl">Cliente:</td><td><b>'+eh(f['f-cliente']||'—')+'</b></td><td class="lbl">Consultor:</td><td>'+eh(f['f-cons']||'—')+'</td></tr>'
       +(f['f-nome-evento']?'<tr><td class="lbl">Evento:</td><td colspan="3" style="font-size:13px;font-weight:900;color:#c0001a">'+eh(f['f-nome-evento'])+'</td></tr>':'')
