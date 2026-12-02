@@ -40176,6 +40176,7 @@ async function _fatRenderLista(filtro){
       +'<td style="padding:7px 8px">'+_fatBr(f.vencimento)+'</td>'
       +'<td style="padding:7px 8px;white-space:nowrap;text-align:right">'
       +'<button class="btn btn-o btn-sm" onclick="fatEditar(\''+f.id+'\')">✏️ Abrir</button> '
+      +'<button class="btn btn-o btn-sm" title="Pré-visualizar" onclick="fatPreviewPorId(\''+f.id+'\')">👁️</button> '
       +'<button class="btn btn-b btn-sm" onclick="fatPdfPorId(\''+f.id+'\')">📄 PDF</button>'
       +(podeExcluir?' <button class="btn btn-o btn-sm" title="Excluir fatura" onclick="fatExcluirConfirmar(\''+f.id+'\')">🗑️</button>':'')
       +'</td></tr>';
@@ -40284,6 +40285,7 @@ function _fatRenderForm(){
     +'<div style="'+box+'">'+_fatCampo('Observação (sai no rodapé da fatura)','<textarea id="fat-obs" rows="2" style="width:100%;font-family:inherit;padding:6px 8px;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:12px">'+eh(f.obs||'')+'</textarea>',1)+'</div>'
     +'<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">'
     +'<button class="btn btn-o" onclick="_fatRenderLista()">← Lista de faturas</button>'
+    +'<button class="btn btn-b" onclick="fatPreviewForm()" title="Ver como a fatura vai sair, sem gravar nada">👁️ Pré-visualizar</button>'
     +'<button class="btn btn-o" onclick="fatSalvar(false)">💾 Salvar</button>'
     +'<button class="btn btn-r" onclick="fatSalvar(true)">📄 Salvar e gerar PDF</button></div>'
     +'<div id="fat-status" style="font-size:11px;color:var(--text-muted);text-align:right;margin-top:6px">'+(f.id?('Gravada'+(f.atualizadoPor?' · última alteração por '+eh(f.atualizadoPor):'')):'Ainda não gravada')+'</div>';
@@ -40332,6 +40334,58 @@ async function fatSalvar(gerarPdf){
     if(!gerarPdf) return;
   }
   if(gerarPdf) fatGerarPdf(f);
+}
+/* ── Pré-visualização ──────────────────────────────────────────────────────
+   Mostra o PDF exatamente como vai sair, numa janela por cima do formulário,
+   sem gravar nada. Do formulário, usa o que está digitado agora (fatura nova
+   mostra o número previsto — o definitivo é dado ao salvar). */
+var _fatPrevUrl=null, _fatPrevDados=null, _fatPrevDoForm=false;
+function _fatPreviewAbrir(f, rotulo){
+  var jsPDF=window.jspdf.jsPDF;
+  var doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+  _fatDesenhar(doc,f);
+  if(_fatPrevUrl){ try{ URL.revokeObjectURL(_fatPrevUrl); }catch(e){} }
+  _fatPrevUrl=URL.createObjectURL(doc.output('blob'));
+  _fatPrevDados=JSON.parse(JSON.stringify(f));
+  var ov=document.getElementById('fat-prev-ov');
+  if(!ov){
+    ov=document.createElement('div');
+    ov.id='fat-prev-ov';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99990;display:flex;flex-direction:column;align-items:center;padding:14px';
+    ov.innerHTML='<div style="width:100%;max-width:900px;display:flex;gap:8px;align-items:center;background:#111;padding:9px 12px;border-radius:6px 6px 0 0">'
+      +'<span id="fat-prev-rot" style="color:#ddd;font-size:12px;font-weight:700;flex:1"></span>'
+      +'<button class="btn btn-r btn-sm" id="fat-prev-baixar" onclick="fatPreviewBaixar()">📄 Baixar PDF</button>'
+      +'<button class="btn btn-o btn-sm" onclick="fatPreviewFechar()">✕ Fechar</button></div>'
+      +'<iframe id="fat-prev-frame" style="width:100%;max-width:900px;flex:1;border:none;background:#fff;border-radius:0 0 6px 6px"></iframe>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click',function(e){ if(e.target===ov) fatPreviewFechar(); });
+  }
+  document.getElementById('fat-prev-rot').textContent='👁️ Pré-visualização — '+rotulo;
+  document.getElementById('fat-prev-baixar').textContent=_fatPrevDoForm?'📄 Salvar e baixar PDF':'📄 Baixar PDF';
+  document.getElementById('fat-prev-frame').src=_fatPrevUrl;
+  ov.style.display='flex';
+}
+function fatPreviewForm(){
+  var f=_fatLerForm();
+  var novo=!f.id || !(_fatLista||[]).some(function(x){ return x.id===f.id; });
+  _fatPrevDoForm=true;
+  _fatPreviewAbrir(f, 'Fatura '+(f.numero||'')+(novo?' (número previsto — ainda não gravada)':' — com as alterações da tela, ainda não salvas'));
+}
+function fatPreviewPorId(id){
+  var f=(_fatLista||[]).filter(function(x){ return x.id===id; })[0];
+  _fatPrevDoForm=false;
+  if(f) _fatPreviewAbrir(f, 'Fatura '+f.numero+' — '+((f.cliente&&f.cliente.razao)||''));
+}
+// Do formulário, "Baixar" grava antes (para o PDF sair com o número
+// definitivo e igual ao que fica no sistema); da lista, só baixa.
+function fatPreviewBaixar(){
+  if(!_fatPrevDados) return;
+  if(_fatPrevDoForm){ fatPreviewFechar(); fatSalvar(true); return; }
+  fatGerarPdf(_fatPrevDados);
+}
+function fatPreviewFechar(){
+  var ov=document.getElementById('fat-prev-ov'); if(ov) ov.style.display='none';
+  var fr=document.getElementById('fat-prev-frame'); if(fr) fr.src='about:blank';
 }
 function fatPdfPorId(id){
   var f=(_fatLista||[]).filter(function(x){ return x.id===id; })[0];
