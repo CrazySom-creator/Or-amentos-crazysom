@@ -14187,6 +14187,8 @@ function _montarOSHtml(form, dadosCompletos, avisoAditivos, opts){
   var incLines=(form['f-svinc']||'').split('\n').map(function(l){return l.trim();}).filter(Boolean);
   var dataorc=form['f-data']?fD(form['f-data']):new Date().toLocaleDateString('pt-BR');
   var SECS_OS=SECS_PDF_BASE.concat(Object.keys(st||{}).filter(ehCatExtra));
+  // OS Gestão: o Serviço sai só no quadro com valores, não repete na lista.
+  if(gestao) SECS_OS=SECS_OS.filter(function(s){ return s!=='servico'; });
   var todosAmb=[],ambIds3={};
   SECS_OS.forEach(function(s){((st[s]&&st[s].ambientes)||[]).forEach(function(a){if(!ambIds3[a.id]){ambIds3[a.id]=true;todosAmb.push({id:a.id,nome:a.nome});}});});
   function bRow(r){
@@ -14244,11 +14246,11 @@ function _montarOSHtml(form, dadosCompletos, avisoAditivos, opts){
     +'</table></div>'
     +'<table class="eq"><thead><tr><th style="width:48px">QTD</th><th>EQUIPAMENTO / SERVIÇO</th><th style="width:30px;text-align:center">✓</th></tr></thead><tbody>'+corpoOS+'</tbody></table>'
     +(gestao?_osBlocoGestaoLogistica(st):'')
-    +'<div class="xt">📝 MATERIAIS EXTRAS</div><div class="xh">Cabos, adaptadores, consumíveis e demais itens:</div>'
-    +'<table class="ext"><thead><tr><th style="width:48px">QTD</th><th>DESCRIÇÃO</th><th style="width:30px;text-align:center">✓</th></tr></thead><tbody>'+extras+'</tbody></table>'
+    +(gestao?'':('<div class="xt">📝 MATERIAIS EXTRAS</div><div class="xh">Cabos, adaptadores, consumíveis e demais itens:</div>'))
+    +(gestao?'':('<table class="ext"><thead><tr><th style="width:48px">QTD</th><th>DESCRIÇÃO</th><th style="width:30px;text-align:center">✓</th></tr></thead><tbody>'+extras+'</tbody></table>'))
     +(form['f-obs-os']?'<div class="obs-os">'+'<div class="obs-os-title">🔧 OBSERVAÇÕES PARA MONTAGEM</div>'+'<div class="obs-os-body">'+eh(form['f-obs-os'])+'</div>'+'</div>':'')
-    +_anxBlocoOS(anexosOrc)
-    +'<div class="assin"><div class="assin-box"><div class="aline">Responsável Técnico</div></div><div class="assin-box"><div class="aline">Conferência</div></div><div class="assin-box"><div class="aline">Carregamento</div></div></div>'
+    +(gestao?'':(_anxBlocoOS(anexosOrc)))
+    +(gestao?'':('<div class="assin"><div class="assin-box"><div class="aline">Responsável Técnico</div></div><div class="assin-box"><div class="aline">Conferência</div></div><div class="assin-box"><div class="aline">Carregamento</div></div></div>'))
     +'<div class="foot">Crazy Som – OSVALDO CRUZ, 36 - NITEROI - Canoas - RS | (51) 3428-5053 | CNPJ: 10.909.827/0001-76</div>'
     +'</div></body></html>';
 }
@@ -38031,6 +38033,7 @@ function osModGerarOS(lista, janela){
     var st=o.dados&&o.dados.state||{};
     // Categorias criadas NESTE orçamento entram como seções da OS dele.
     var SECS_OS=SECS_PDF_BASE.concat(_catIdsDe(o.dados));
+    if(_gesLote) SECS_OS=SECS_OS.filter(function(s){ return s!=='servico'; });
     var SEC_ICO2=Object.assign({}, _SEC_ICO_OS);
     var SEC_LBL2=Object.assign({}, _SEC_LBL_OS);
     ((o.dados&&o.dados.catExtras)||[]).forEach(function(c){
@@ -38109,11 +38112,11 @@ function osModGerarOS(lista, janela){
       +'</table></div>'
       +'<table class="eq"><thead><tr><th style="width:48px">QTD</th><th>EQUIPAMENTO / SERVIÇO</th><th style="width:30px;text-align:center">✓</th></tr></thead><tbody>'+corpoOS+'</tbody></table>'
       +(_gesLote?_osBlocoGestaoLogistica(st):'')
-      +'<div class="xt">📝 MATERIAIS EXTRAS</div><div class="xh">Cabos, adaptadores, consumíveis e demais itens:</div>'
-      +'<table class="ext"><thead><tr><th style="width:48px">QTD</th><th>DESCRIÇÃO</th><th style="width:30px;text-align:center">✓</th></tr></thead><tbody>'+extras+'</tbody></table>'
+      +(_gesLote?'':('<div class="xt">📝 MATERIAIS EXTRAS</div><div class="xh">Cabos, adaptadores, consumíveis e demais itens:</div>'))
+      +(_gesLote?'':('<table class="ext"><thead><tr><th style="width:48px">QTD</th><th>DESCRIÇÃO</th><th style="width:30px;text-align:center">✓</th></tr></thead><tbody>'+extras+'</tbody></table>'))
       +obsOS
-      +anxOS
-      +'<div class="assin"><div class="assin-box"><div class="aline">Responsável Técnico</div></div><div class="assin-box"><div class="aline">Conferência</div></div><div class="assin-box"><div class="aline">Carregamento</div></div></div>'
+      +(_gesLote?'':(anxOS))
+      +(_gesLote?'':('<div class="assin"><div class="assin-box"><div class="aline">Responsável Técnico</div></div><div class="assin-box"><div class="aline">Conferência</div></div><div class="assin-box"><div class="aline">Carregamento</div></div></div>'))
       +'<div class="foot">Crazy Som – OSVALDO CRUZ, 36 - NITEROI - Canoas - RS | (51) 3428-5053 | CNPJ: 10.909.827/0001-76</div>'
       +'</div>';
   }).join('');
