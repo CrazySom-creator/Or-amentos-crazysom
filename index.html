@@ -39456,6 +39456,217 @@ function abrirPreviewContrato(){
   document.getElementById('pc-obs').value='';
   document.getElementById('preview-contrato-ov').style.display='block';
   document.getElementById('preview-contrato-ov').scrollTop=0;
+  _pcFamiliaIniciar(valorLiq, pgtoText);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   CONTRATO COM ADITIVOS
+   ──────────────────────────────────────────────────────────────────────────
+   "preciso que os aditivos de orçamento entrem no contrato assim como na
+   OS … quero que crie duas opções: criar apenas um termo aditivo de
+   contrato referente ao aditivo de orçamento ou um contrato atualizado".
+
+   Quando o orçamento aberto faz parte de uma família com aditivos, o
+   preview do contrato mostra a escolha:
+   • CONTRATO ATUALIZADO — um contrato só, com o número do evento, trazendo
+     o original + todos os aditivos em Venda Ganha (mesma regra da OS).
+     Os itens de aditivo saem marcados no Anexo 1, o valor é a soma e a
+     cláusula 4 mostra a composição. Substitui o contrato anterior.
+   • TERMO ADITIVO — documento curto que acrescenta ao contrato já assinado
+     só os itens de UM aditivo: valor do aditivo, pagamento dele, o novo
+     total do contrato e a ratificação das demais cláusulas.
+   • Somente este orçamento — o comportamento de antes.
+   O aditivo que está ABERTO entra sempre, mesmo ainda não estando em Venda
+   Ganha: é justamente o contrato dele que está sendo feito.
+   ══════════════════════════════════════════════════════════════════════════ */
+var _pcFam=null;     // contexto da família, montado ao abrir o preview
+var _pcModo=null;    // modo escolhido, lido por _buildContratoPDF
+
+function _pcFmtR(v){ return 'R$ '+(Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+
+// Parcelas -> linhas de texto, reajustadas para somar o valor do documento
+// (mesma regra do preview do contrato normal).
+function _pcParcelasTexto(parcelas, valorAlvo){
+  parcelas=parcelas||[];
+  var soma=parcelas.reduce(function(t,p){return t+(parseFloat(p.valor)||0);},0);
+  var fator=(soma>0&&valorAlvo>0)?(valorAlvo/soma):1;
+  return parcelas.map(function(p){
+    var l='';if(p.desc)l+=p.desc;
+    if(p.valor){l+=(l?' — ':'')+_pcFmtR((parseFloat(p.valor)||0)*fator);}
+    if(p.data)l+=(l?' — venc. ':'')+(function(d){var x=d.split('-');return x.length===3?x[2]+'/'+x[1]+'/'+x[0]:d;})(p.data);
+    if(p.forma)l+=(l?' | ':'')+p.forma;
+    return l;
+  }).filter(Boolean);
+}
+
+async function _pcFamiliaIniciar(valorAtual, pgtoAtual){
+  var box=document.getElementById('pc-modo-box');
+  _pcFam=null;
+  if(!box) return;
+  box.style.display='none'; box.innerHTML='';
+  var num=gv('f-num')||'';
+  if(!num) return;
+  var base=_aditivoBaseNum(num);
+  var ehAd=_ehAditivoNum(num);
+  var ticket={};
+  _pcFam={ticket:ticket};
+  box.style.display='block';
+  box.innerHTML='<span style="color:var(--text-muted)">⏳ Conferindo se este evento tem aditivos…</span>';
+
+  var familia=[];
+  try{ familia=await aditivosCarregarFamilia(base, true)||[]; }catch(e){ familia=[]; }
+  if(!_pcFam || _pcFam.ticket!==ticket) return;   // preview foi reaberto/fechado
+
+  // O orçamento aberto entra com a versão da tela, e marcado como fechado
+  // para a mescla (é o contrato dele que está sendo feito).
+  var formEu=getForm();
+  var dadosEu=Object.assign({}, getDadosCompletos(), {comercialStatus:'ganha', state:state});
+  var eu={driveId:driveIdAtual||'', nome:'', form:formEu, dados:dadosEu, _eu:true};
+  var fam=familia.filter(function(x){ return x.form && x.form['f-num']!==num; });
+  fam.push(eu);
+
+  var reg=fam.find(function(x){ return !_ehAditivoNum(x.form['f-num']) && _aditivoBaseNum(x.form['f-num'])===base; })||null;
+  var aditivos=fam.filter(function(x){ return _ehAditivoNum(x.form['f-num']); })
+                  .sort(function(a,b){ return _aditivoSeq(a.form['f-num'])-_aditivoSeq(b.form['f-num']); });
+  if(!aditivos.length){ box.style.display='none'; _pcFam=null; return; }
+
+  var incluidos=aditivos.filter(function(x){ return x._eu || (x.dados&&x.dados.comercialStatus)==='ganha'; });
+  var fora=aditivos.filter(function(x){ return incluidos.indexOf(x)<0; });
+
+  function valDe(x){ if(!x) return 0; if(x._eu) return Number(valorAtual)||0; try{ return _dashValOrcCalc(x)||0; }catch(e){ return 0; } }
+  function pgtoDe(x){
+    var parc=x._eu?(typeof finParcelas!=='undefined'?finParcelas:[]):((x.dados&&x.dados.finParcelas)||[]);
+    var l=_pcParcelasTexto(parc, valDe(x));
+    if(!l.length){
+      var t=x._eu?(pgtoAtual||''):((x.form&&x.form['f-pgto'])||'');
+      l=String(t).split('\n').map(function(z){return z.trim();}).filter(Boolean);
+    }
+    return l;
+  }
+
+  _pcFam={ticket:ticket, num:num, base:base, ehAd:ehAd, reg:reg, incluidos:incluidos, fora:fora,
+          valDe:valDe, pgtoDe:pgtoDe, valorAtual:valorAtual, pgtoAtual:pgtoAtual};
+
+  if(!incluidos.length){
+    box.innerHTML='<div style="font-weight:800;color:#3949ab;margin-bottom:4px">➕ Este evento tem aditivo(s), mas nenhum está em Venda Ganha</div>'
+      +'<div style="color:var(--text-muted)">'+fora.map(function(x){ return eh(x.form['f-num']); }).join(', ')
+      +' — o contrato sai só com este orçamento. Para incluir um aditivo, marque-o como Venda Ganha (mesma regra da OS).</div>';
+    _pcFam.opcoes=false;
+    return;
+  }
+  _pcFam.opcoes=true;
+
+  var podeAtualizado=!!reg;
+  var optsTermo=incluidos.map(function(x){
+    var n=x.form['f-num'];
+    var sel=(ehAd? n===num : x===incluidos[incluidos.length-1]);
+    return '<option value="'+eh(n)+'"'+(sel?' selected':'')+'>'+eh(_aditivoRotulo(n)+' — N. '+n+' — '+_pcFmtR(valDe(x)))+'</option>';
+  }).join('');
+  var radio=function(v,tit,desc,chk,dis){
+    return '<label style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--border);border-radius:6px;margin-top:6px;cursor:'+(dis?'not-allowed':'pointer')+';opacity:'+(dis?'.5':'1')+'">'
+      +'<input type="radio" name="pc-modo" value="'+v+'"'+(chk?' checked':'')+(dis?' disabled':'')+' onchange="_pcAplicarModo()" style="margin-top:2px">'
+      +'<span><b>'+tit+'</b><br><span style="font-size:11px;color:var(--text-muted)">'+desc+'</span></span></label>';
+  };
+  box.innerHTML='<div style="font-weight:800;color:#3949ab;font-size:13px">➕ Este evento tem aditivo(s) — escolha o documento</div>'
+    +'<div style="font-size:11px;color:var(--text-muted);margin-top:2px">Entram: '+incluidos.map(function(x){ return '<b>'+eh(x.form['f-num'])+'</b>'; }).join(', ')
+    +(fora.length?(' · Fora (não estão em Venda Ganha): '+fora.map(function(x){ return eh(x.form['f-num']); }).join(', ')):'')+'</div>'
+    +radio('atualizado','📄 Contrato atualizado (documento único)',
+        podeAtualizado?('Contrato N. '+eh(base)+' com o original + aditivos, valor total somado e itens de aditivo marcados no Anexo 1. O cliente assina tudo de novo e este substitui o contrato anterior.')
+                      :('Indisponível: o orçamento original '+eh(base)+' não foi encontrado no servidor.'),
+        podeAtualizado, !podeAtualizado)
+    +radio('termo','📎 Termo aditivo de contrato',
+        'Documento curto que acrescenta ao contrato já assinado só os itens de um aditivo, com o valor dele, o pagamento dele e o novo total do contrato.',
+        !podeAtualizado, false)
+    +'<div id="pc-termo-sel" style="margin:6px 0 0 28px;display:none"><label style="font-size:10px;color:var(--text-muted);font-weight:700;text-transform:uppercase">Aditivo do termo</label><br>'
+    +'<select id="pc-termo-num" onchange="_pcAplicarModo()" style="padding:6px 8px;background:var(--surface);border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px">'+optsTermo+'</select></div>'
+    +radio('normal','Somente este orçamento ('+eh(num)+')','Como era antes: contrato só com os itens e o valor do orçamento aberto.',false,false)
+    +'<div id="pc-modo-resumo" style="margin-top:8px;font-size:11px;background:var(--surface);border-radius:6px;padding:8px 10px"></div>';
+  _pcAplicarModo();
+}
+
+function _pcModoAtual(){
+  var r=document.querySelector('input[name="pc-modo"]:checked');
+  return r?r.value:'normal';
+}
+
+// Monta os dados do modo escolhido (sem efeito colateral).
+function _pcCalcModo(modo){
+  var F=_pcFam; if(!F||!F.opcoes) return null;
+  if(modo==='atualizado'){
+    if(!F.reg) return {erro:'O orçamento original '+F.base+' não foi encontrado — não dá para montar o contrato atualizado.'};
+    var m=mesclarStateComAditivos((F.reg.dados&&F.reg.dados.state)||{}, F.incluidos, null);
+    var comp=[{rotulo:'Contrato original N. '+F.base, valor:F.valDe(F.reg)}];
+    var pg=F.pgtoDe(F.reg).map(function(l){ return 'Contrato original: '+l; });
+    F.incluidos.forEach(function(x){
+      var n=x.form['f-num'];
+      comp.push({rotulo:_aditivoRotulo(n)+' — N. '+n, valor:F.valDe(x)});
+      pg=pg.concat(F.pgtoDe(x).map(function(l){ return _aditivoRotulo(n)+': '+l; }));
+    });
+    var tot=comp.reduce(function(t,c){ return t+(Number(c.valor)||0); },0);
+    return {tipo:'atualizado', numDoc:F.base, state:m.state, composicao:comp, total:tot, pgto:pg.join('\n'),
+            aditivosRot:F.incluidos.map(function(x){ return _aditivoRotulo(x.form['f-num']).toLowerCase(); })};
+  }
+  if(modo==='termo'){
+    var sel=document.getElementById('pc-termo-num');
+    var nSel=sel?sel.value:'';
+    var x=F.incluidos.find(function(z){ return z.form['f-num']===nSel; })||F.incluidos[F.incluidos.length-1];
+    var n=x.form['f-num'], seq=_aditivoSeq(n);
+    var comp2=[];
+    if(F.reg) comp2.push({rotulo:'Contrato original N. '+F.base, valor:F.valDe(F.reg)});
+    F.incluidos.forEach(function(z){
+      var nz=z.form['f-num'];
+      if(_aditivoSeq(nz)<=seq) comp2.push({rotulo:_aditivoRotulo(nz)+' — N. '+nz+(z===x?' (este termo)':''), valor:F.valDe(z)});
+    });
+    var tot2=comp2.reduce(function(t,c){ return t+(Number(c.valor)||0); },0);
+    return {tipo:'termo', numDoc:n, numBase:F.base, seq:seq, state:(x.dados&&x.dados.state)||{},
+            composicao:comp2, total:tot2, valor:F.valDe(x), pgto:F.pgtoDe(x).join('\n'), semOriginal:!F.reg};
+  }
+  return {tipo:'normal'};
+}
+
+// Troca de opção: atualiza valor, pagamento e o resumo do preview.
+function _pcAplicarModo(){
+  var F=_pcFam; if(!F||!F.opcoes) return;
+  var modo=_pcModoAtual();
+  var ts=document.getElementById('pc-termo-sel'); if(ts) ts.style.display=(modo==='termo')?'block':'none';
+  var res=document.getElementById('pc-modo-resumo');
+  var c=_pcCalcModo(modo);
+  var vEl=document.getElementById('pc-valor'), pEl=document.getElementById('pc-pgto');
+  if(!c||c.erro){ if(res) res.innerHTML='⚠️ '+eh(c?c.erro:''); return; }
+  if(modo==='normal'){
+    vEl.value=F.valorAtual; pEl.value=F.pgtoAtual||'';
+    if(res) res.innerHTML='Contrato só deste orçamento: <b>'+_pcFmtR(F.valorAtual)+'</b>.';
+    return;
+  }
+  var linhas=c.composicao.map(function(k){ return eh(k.rotulo)+': <b>'+_pcFmtR(k.valor)+'</b>'; }).join('<br>');
+  if(modo==='atualizado'){
+    vEl.value=Math.round(c.total*100)/100; pEl.value=c.pgto;
+    if(res) res.innerHTML=linhas+'<br><span style="color:#3949ab;font-weight:800">Total do contrato atualizado: '+_pcFmtR(c.total)+'</span>';
+  }else{
+    vEl.value=Math.round(c.valor*100)/100; pEl.value=c.pgto;
+    if(res) res.innerHTML='Valor deste termo: <b>'+_pcFmtR(c.valor)+'</b> (é o que vai em "Valor").<br>'+linhas
+      +'<br><span style="color:#3949ab;font-weight:800">Novo total do contrato: '+_pcFmtR(c.total)+'</span>'
+      +(c.semOriginal?'<br>⚠️ O orçamento original não foi encontrado — o total atualizado não inclui o valor dele.':'');
+  }
+}
+
+// Lido ao confirmar: o que _buildContratoPDF precisa para o modo escolhido.
+function _pcModoSelecionado(){
+  var F=_pcFam; if(!F||!F.opcoes) return null;
+  var modo=_pcModoAtual();
+  if(modo==='normal') return null;
+  var c=_pcCalcModo(modo);
+  if(!c) return null;
+  if(c.erro) return c;
+  // O valor editado no preview manda — só a composição usa o calculado.
+  var vEd=parseFloat((document.getElementById('pc-valor')||{}).value)||0;
+  if(modo==='termo' && vEd>0 && Math.abs(vEd-c.valor)>0.009){
+    c.composicao=c.composicao.map(function(k){ return /\(este termo\)$/.test(k.rotulo)?{rotulo:k.rotulo, valor:vEd}:k; });
+  }
+  if(modo==='atualizado' && vEd>0 && Math.abs(vEd-c.total)>0.009){
+    if(!confirm('O valor digitado ('+_pcFmtR(vEd)+') é diferente da soma do original com os aditivos ('+_pcFmtR(c.total)+').\n\nO contrato vai sair com '+_pcFmtR(vEd)+' no valor total, mas a composição continua mostrando cada documento. Continuar?')) return {erro:'Geração cancelada. Ajuste o valor e tente de novo.'};
+  }
+  return c;
 }
 
 function confirmarGerarContrato(){
@@ -39478,6 +39689,8 @@ function confirmarGerarContrato(){
     pgto:       document.getElementById('pc-pgto').value.trim(),
     obs:        document.getElementById('pc-obs').value.trim()
   };
+  _pcModo=_pcModoSelecionado();
+  if(_pcModo && _pcModo.erro){ alert(_pcModo.erro); _pcModo=null; return; }
   document.getElementById('preview-contrato-ov').style.display='none';
   gerarContrato();
 }
@@ -39635,7 +39848,12 @@ function gerarContrato(){
     // Se veio pelo preview editável, usa os dados do modal; senão usa os campos do orçamento
     var _pc = _pcDados || {};
     _pcDados = null; // limpa para a próxima vez
-    var numOrc    = gv('f-num')    || 'S/N';
+    // Modo escolhido no preview: contrato normal, contrato ATUALIZADO
+    // (original + aditivos fechados num documento só) ou TERMO ADITIVO.
+    var _modo = _pcModo || {tipo:'normal'};
+    _pcModo = null;
+    var _stC = _modo.state || state;
+    var numOrc    = _modo.numDoc || gv('f-num')    || 'S/N';
     var cli       = _pc.cliente  || gv('f-cliente')|| '';
     var docCli    = _pc.doc      || gv('f-doc')    || '';
     var telCli    = _pc.tel      || gv('f-tel')    || '';
@@ -39694,10 +39912,12 @@ function gerarContrato(){
     // 'extra' (Custos Extras / BV) é INTERNO — usado só para cálculo de margem
     // e NUNCA deve aparecer no contrato do cliente. Por isso fica fora daqui.
     var SECS_C=secsVenda();
+    // Categoria extra que só existe num aditivo entra junto.
+    Object.keys(_stC||{}).forEach(function(k){ if(SECS_C.indexOf(k)<0 && typeof ehCatExtra==='function' && ehCatExtra(k)) SECS_C.push(k); });
     var SEC_N={som:'Sonorizacao',video:'Video / LED',luz:'Iluminacao',estrutura:'Estrutura',servico:'Servico / Equipe Tecnica',logistica:'Logistica'};
     catExtras.forEach(function(c){ SEC_N[c.id]=c.nome||'Categoria'; });
     var todosAmbNomes={};
-    SECS_C.forEach(function(s){var st=state[s];if(!st)return;st.ambientes.forEach(function(a){if(!todosAmbNomes[a.nome])todosAmbNomes[a.nome]={nome:a.nome,ids:[]};if(todosAmbNomes[a.nome].ids.indexOf(a.id)<0)todosAmbNomes[a.nome].ids.push(a.id);});});
+    SECS_C.forEach(function(s){var st=_stC[s];if(!st)return;st.ambientes.forEach(function(a){if(!todosAmbNomes[a.nome])todosAmbNomes[a.nome]={nome:a.nome,ids:[]};if(todosAmbNomes[a.nome].ids.indexOf(a.id)<0)todosAmbNomes[a.nome].ids.push(a.id);});});
     var ambList=Object.values(todosAmbNomes);
     var multiAmb=ambList.length>1||ambList.some(function(a){return a.nome!=='Geral';});
     var linhasAnexo=[];
@@ -39717,13 +39937,13 @@ function gerarContrato(){
     }
     if(multiAmb){
       ambList.forEach(function(amb){
-        var temItens=SECS_C.some(function(s){var st=state[s];if(!st)return false;return amb.ids.some(function(aid){return(st.rows[aid]||[]).filter(function(r){return typeof isOcult==='function'?!isOcult(r.name,r,s):true;}).length>0;});});
+        var temItens=SECS_C.some(function(s){var st=_stC[s];if(!st)return false;return amb.ids.some(function(aid){return(st.rows[aid]||[]).filter(function(r){return typeof isOcult==='function'?!isOcult(r.name,r,s):true;}).length>0;});});
         if(!temItens)return;
         linhasAnexo.push({tipo:'ambiente',nome:amb.nome});
-        SECS_C.forEach(function(s){var st=state[s];if(!st)return;amb.ids.forEach(function(aid){var rows=(st.rows[aid]||[]).filter(function(r){return typeof isOcult==='function'?!isOcult(r.name,r,s):true;});if(!rows.length)return;linhasAnexo.push({tipo:'secao',nome:SEC_N[s]});rows.forEach(function(r){linhasAnexo.push({tipo:'item',qty:r.qty,desc:descFromRow(r),diaria:r.diaria||1});});});});
+        SECS_C.forEach(function(s){var st=_stC[s];if(!st)return;amb.ids.forEach(function(aid){var rows=(st.rows[aid]||[]).filter(function(r){return typeof isOcult==='function'?!isOcult(r.name,r,s):true;});if(!rows.length)return;linhasAnexo.push({tipo:'secao',nome:SEC_N[s]});rows.forEach(function(r){linhasAnexo.push({tipo:'item',qty:r.qty,desc:descFromRow(r),diaria:r.diaria||1,adit:(_modo.tipo==='atualizado'&&r._adit)?r._adit:''});});});});
       });
     }else{
-      SECS_C.forEach(function(s){var st=state[s];if(!st)return;var rows=[];st.ambientes.forEach(function(a){(st.rows[a.id]||[]).filter(function(r){return typeof isOcult==='function'?!isOcult(r.name,r,s):true;}).forEach(function(r){rows.push(r);});});if(!rows.length)return;linhasAnexo.push({tipo:'secao',nome:SEC_N[s]});rows.forEach(function(r){linhasAnexo.push({tipo:'item',qty:r.qty,desc:descFromRow(r),diaria:r.diaria||1});});});
+      SECS_C.forEach(function(s){var st=_stC[s];if(!st)return;var rows=[];st.ambientes.forEach(function(a){(st.rows[a.id]||[]).filter(function(r){return typeof isOcult==='function'?!isOcult(r.name,r,s):true;}).forEach(function(r){rows.push(r);});});if(!rows.length)return;linhasAnexo.push({tipo:'secao',nome:SEC_N[s]});rows.forEach(function(r){linhasAnexo.push({tipo:'item',qty:r.qty,desc:descFromRow(r),diaria:r.diaria||1,adit:(_modo.tipo==='atualizado'&&r._adit)?r._adit:''});});});
     }
 
     // ── PDF ──
@@ -39738,42 +39958,192 @@ function gerarContrato(){
     function txtLine(txt,x,mW,lH){lH=lH||5;var ls=doc.splitTextToSize(String(txt||''),mW||cw);ls.forEach(function(l){checkY(18);doc.text(l,x||ml,y);y+=lH;});}
     function campo(label,valor,xOff,mVW){xOff=xOff||0;mVW=mVW||(cw-38-xOff);checkY(14);font('bold',7.5);rgb(C.cmed);doc.text(label+':',ml+xOff,y);font('normal',8);rgb(C.pt);var lw=doc.getTextWidth(label+': ')+2;var vL=doc.splitTextToSize(valor||'—',mVW);vL.forEach(function(l,i){if(i>0){y+=5;checkY(12);}doc.text(l,ml+xOff+lw,y);});y+=5.5;}
     function campo2(l1,v1,l2,v2){checkY(14);var half=cw/2-4;font('bold',7.5);rgb(C.cmed);doc.text(l1+':',ml,y);font('normal',8);rgb(C.pt);doc.text(doc.splitTextToSize(v1||'—',half-doc.getTextWidth(l1+': ')-1)[0],ml+doc.getTextWidth(l1+': ')+1,y);if(l2){font('bold',7.5);rgb(C.cmed);doc.text(l2+':',ml+cw/2+2,y);font('normal',8);rgb(C.pt);doc.text(doc.splitTextToSize(v2||'—',half-doc.getTextWidth(l2+': ')-1)[0],ml+cw/2+2+doc.getTextWidth(l2+': ')+1,y);}y+=5.5;}
-    function clausula(num,titulo){checkY(20);y+=3;fill(C.pt);doc.rect(ml,y-4.5,cw,7.5,'F');fill(C.vm);doc.rect(ml,y-4.5,2.5,7.5,'F');rgb(C.br);font('bold',8.5);doc.text('CLAUSULA '+num+' — '+titulo.toUpperCase(),ml+5,y);y+=5;rgb(C.cesc);font('normal',8.5);}
+    function clausula(num,titulo){checkY(32);y+=3;fill(C.pt);doc.rect(ml,y-4.5,cw,7.5,'F');fill(C.vm);doc.rect(ml,y-4.5,2.5,7.5,'F');rgb(C.br);font('bold',8.5);doc.text('CLAUSULA '+num+' — '+titulo.toUpperCase(),ml+5,y);y+=5;rgb(C.cesc);font('normal',8.5);}
     var _repC=(typeof CONTRATO_REP!=='undefined'&&CONTRATO_REP&&CONTRATO_REP.nome)?CONTRATO_REP:CONTRATO_REP_PADRAO;
     function assinBlock(col1,col2,larg){draw(C.cesc);doc.line(col1,y,col1+larg,y);doc.line(col2,y,col2+larg,y);y+=5;font('bold',8);rgb(C.pt);doc.text('CONTRATANTE',col1,y);doc.text('CONTRATADA',col2,y);y+=4;font('normal',7.5);rgb(C.cesc);doc.text(doc.splitTextToSize(cli,larg)[0],col1,y);doc.text(doc.splitTextToSize(_repC.nome,larg)[0],col2,y);y+=4;doc.text('CPF/CNPJ: '+(docCli||'—'),col1,y);doc.text(_repC.doc?('CPF: '+_repC.doc):'',col2,y);y+=4;draw(C.clt);doc.line(col1,y,col1+larg,y);doc.line(col2,y,col2+larg,y);y+=3;font('normal',7);rgb(C.cmed);doc.text('Assinatura / Data',col1,y);doc.text('Assinatura / Data',col2,y);}
 
     var col1=ml,col2=ml+cw/2+6,larg=cw/2-10;
 
+    // ── Blocos usados tanto no contrato quanto no termo aditivo ──
+    function cabecalhoDoc(rotuloDir){
+      fill(C.pt);doc.rect(0,0,pw,22,'F');fill(C.vm);doc.rect(0,19,pw,3.5,'F');
+      rgb(C.br);font('bold',13);doc.text('CRAZY SOM AUDIOVISUAIS',ml,10);
+      font('normal',7);rgb([180,180,180]);doc.text('CRAZY COMERCIO E LOCACAO DE EQUIPAMENTOS LTDA. — CNPJ: 10.909.827/0001-76',ml,15.5);
+      font('bold',8);rgb(C.br);doc.text('N. '+numOrc,pw-mr,10,{align:'right'});
+      font('normal',7);rgb([180,180,180]);doc.text(rotuloDir,pw-mr,15,{align:'right'});
+      y=28;
+    }
+    function blocoPartes(){
+      fill(C.clt);doc.rect(ml,y-3.5,cw,27,'F');fill(C.vm);doc.rect(ml,y-3.5,2.5,27,'F');
+      font('bold',8.5);rgb(C.pt);doc.text('CONTRATADA',ml+5,y);font('normal',7.5);rgb(C.cesc);
+      doc.text('CRAZY COMERCIO E LOCACAO DE EQUIPAMENTOS LTDA.',ml+5,y+5);
+      doc.text('CNPJ: 10.909.827/0001-76',ml+5,y+10);
+      doc.text('Rua Osvaldo Cruz, n. 36 — Bairro Niteroi — Canoas/RS',ml+5,y+15);
+      doc.text(_contratoRepLinha(),ml+5,y+20);
+      y+=30;
+      fill(C.cinzaf);doc.rect(ml,y-3.5,cw,27,'F');fill(C.vm);doc.rect(ml,y-3.5,2.5,27,'F');
+      font('bold',8.5);rgb(C.pt);doc.text('CONTRATANTE',ml+5,y);font('normal',7.5);rgb(C.cesc);
+      doc.text(cli,ml+5,y+5);
+      doc.text('CPF/CNPJ: '+(docCli||'—'),ml+5,y+10);
+      doc.text(doc.splitTextToSize('Endereco: '+(endCliCompleto||'—'),cw-8)[0],ml+5,y+15);
+      if(telCli)doc.text('Contato: '+telCli,ml+5,y+20);
+      y+=32;
+    }
+    function blocoValorPgto(rotuloValor, valorTxt){
+      checkY(35);fill(C.vm);doc.rect(ml,y-3,cw,10,'F');rgb(C.br);font('bold',10.5);
+      doc.text(rotuloValor+': '+valorTxt,pw/2,y+3,{align:'center'});y+=13;
+      rgb(C.pt);font('bold',8);txtLine('Condicoes de Pagamento:');
+      font('normal',8);rgb(C.cesc);
+      linhasPgto.forEach(function(p){txtLine('• '+p,ml,cw-4,5);});y+=2;
+      checkY(30);fill([248,248,248]);doc.rect(ml,y-3,cw,26,'F');draw(C.clt);doc.rect(ml,y-3,cw,26,'S');
+      font('bold',7.5);rgb(C.cesc);doc.text('DADOS BANCARIOS:',ml+3,y);font('normal',7.5);
+      doc.text('Chave PIX (CNPJ): 10909827000176',ml+3,y+5);
+      doc.text('Caixa Economica Federal (104): Agencia 0433 | Operacao 003 | Conta 1414-0',ml+3,y+10);
+      doc.text('Itau Unibanco (341): Agencia 0296 | Conta 23740-7',ml+3,y+15);
+      doc.text('Favorecido: Crazy Comercio e Locacao de Equipamentos LTDA.',ml+3,y+20);
+      y+=30;font('italic',7.5);rgb(C.cmed);txtLine('Em caso de atraso: multa de 2% + juros de 1% ao mes.');font('normal',8.5);y+=1;
+    }
+    // Composição do valor: contrato original + cada aditivo, e o total.
+    function blocoComposicao(comp, rotuloTotal){
+      if(!comp||!comp.length) return;
+      checkY(22+comp.length*5);
+      font('bold',8);rgb(C.pt);txtLine('Composicao do valor:');font('normal',8);rgb(C.cesc);
+      var tot=0;
+      comp.forEach(function(c){ tot+=Number(c.valor)||0; checkY(12);
+        doc.text('• '+c.rotulo,ml+2,y);
+        doc.text('R$ '+(Number(c.valor)||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),ml+cw-2,y,{align:'right'});y+=5;
+      });
+      checkY(12);draw(C.clt);doc.line(ml,y-3,ml+cw,y-3);font('bold',8);rgb(C.pt);
+      doc.text(rotuloTotal,ml+2,y+1);
+      doc.text('R$ '+tot.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),ml+cw-2,y+1,{align:'right'});
+      y+=7;font('normal',8.5);rgb(C.cesc);
+    }
+    function blocoObsEAssinatura(){
+      if(obsExtra){checkY(20);y+=2;clausula('','OBSERVACOES ADICIONAIS');y+=1;font('normal',8);rgb(C.pt);doc.splitTextToSize(obsExtra,cw).forEach(function(l){checkY(8);doc.text(l,ml,y);y+=5;});y+=4;}
+      checkY(52);y+=3;rgb(C.pt);font('normal',8.5);doc.text('Canoas/RS, '+dataContrato+'.',ml,y);y+=10;
+      assinBlock(col1,col2,larg);
+    }
+    function desenharAnexo(titulo, subtitulo, notaFinal){
+      doc.addPage();y=mt;
+      fill(C.pt);doc.rect(0,0,pw,22,'F');fill(C.vm);doc.rect(0,19,pw,3.5,'F');
+      rgb(C.br);font('bold',11);doc.text(titulo,pw/2,10,{align:'center'});
+      font('normal',7);rgb([180,180,180]);doc.text(subtitulo,pw/2,16,{align:'center'});
+      y=28;
+      fill(C.cinzaf);doc.rect(ml,y-3,cw,14,'F');draw(C.clt);doc.rect(ml,y-3,cw,14,'S');
+      font('bold',7.5);rgb(C.cmed);doc.text('Local:',ml+3,y+1);font('normal',7.5);rgb(C.pt);doc.text(localEv||endEvCompleto||'—',ml+16,y+1);
+      font('bold',7.5);rgb(C.cmed);doc.text('Data:',ml+3,y+6);font('normal',7.5);rgb(C.pt);doc.text(datasEvento||'—',ml+16,y+6);
+      font('bold',7.5);rgb(C.cmed);doc.text('Horario:',ml+3,y+11);font('normal',7.5);rgb(C.pt);doc.text(horarioEv||'—',ml+20,y+11);
+      if(consultor){font('bold',7.5);rgb(C.cmed);doc.text('Consultor:',ml+cw/2,y+1);font('normal',7.5);rgb(C.pt);doc.text(consultor,ml+cw/2+20,y+1);}
+      y+=18;
+
+      // Tabela
+      var ALT_HDR=8,ALT_SEC=7,ALT_ITEM=7,PAD=4.5;
+      if(linhasAnexo.length===0){rgb(C.cmed);font('normal',8);doc.text('Nenhum equipamento cadastrado.',ml,y);y+=8;}
+      else{
+        fill(C.pt);doc.rect(ml,y,cw,ALT_HDR,'F');rgb(C.br);font('bold',8);
+        doc.text('QTD',ml+3,y+PAD);doc.text('DESCRICAO DO EQUIPAMENTO / SERVICO',ml+18,y+PAD);
+        y+=ALT_HDR+1;
+        var par=false;
+        linhasAnexo.forEach(function(item){
+          checkY(18);
+          if(item.tipo==='ambiente'){
+            y+=2;fill(C.vm);doc.rect(ml,y,cw,ALT_SEC,'F');rgb(C.br);font('bold',8.5);
+            doc.text('  AMBIENTE: '+item.nome.toUpperCase(),ml+3,y+PAD);y+=ALT_SEC+1;par=false;
+          }else if(item.tipo==='secao'){
+            y+=1;fill(C.vm);doc.rect(ml,y,cw,ALT_SEC-1,'F');fill(C.pt);doc.rect(ml,y,3,ALT_SEC-1,'F');
+            rgb(C.br);font('bold',7.5);doc.text('  '+item.nome.toUpperCase(),ml+6,y+3.5);y+=ALT_SEC;par=false;
+          }else{
+            var descLines=doc.splitTextToSize(item.desc||'—',cw-32);
+            var itemH=ALT_ITEM+(descLines.length>1?(descLines.length-1)*5:0);
+            if(par){fill([255,245,245]);doc.rect(ml,y,cw,itemH,'F');}
+            draw([230,230,230]);doc.line(ml,y+itemH,ml+cw,y+itemH);
+            rgb(C.pt);font('bold',8);doc.text(String(item.qty).padStart(2,'0'),ml+4,y+PAD);
+            font('normal',8);descLines.forEach(function(dl,di){rgb(C.pt);doc.text(dl,ml+18,y+PAD+(di*5));});
+            if(item.adit){font('bold',6.5);rgb([57,73,171]);doc.text(item.adit,ml+cw-3,y+PAD,{align:'right'});}
+            y+=itemH+0.5;par=!par;
+          }
+        });
+        draw(C.clt);doc.line(ml,y,ml+cw,y);y+=2;
+      }
+
+      // Assinaturas do Anexo
+      checkY(52);y+=6;draw(C.clt);doc.line(ml,y,pw-mr,y);y+=4;
+      font('italic',7);rgb(C.cmed);doc.text(notaFinal,ml,y);y+=9;
+      assinBlock(col1,col2,larg);
+    }
+    function rodapeTodasPaginas(){
+      var totalPag=doc.internal.getNumberOfPages();
+      for(var p=1;p<=totalPag;p++){
+        doc.setPage(p);fill(C.vm);doc.rect(0,ph-9,pw,9,'F');
+        rgb(C.br);font('normal',6);
+        doc.text('Crazy Som Audiovisuais — Rua Osvaldo Cruz, 36 — Canoas/RS — CNPJ: 10.909.827/0001-76',pw/2,ph-4,{align:'center'});
+        doc.text('Pag. '+p+' / '+totalPag,pw-mr,ph-4,{align:'right'});
+      }
+    }
+    var _nomeCliArq=(cli||'cliente').replace(/[^a-zA-Z0-9\s]/g,'').trim().replace(/\s+/g,'_');
+
+    /* ═══ TERMO ADITIVO ═══
+       Documento curto que acrescenta ao contrato já assinado só o que foi
+       pedido no aditivo. O contrato original continua valendo; o termo
+       diz o que entra, quanto custa, como paga e qual passa a ser o total. */
+    if(_modo.tipo==='termo'){
+      var baseT=_modo.numBase||_aditivoBaseNum(numOrc);
+      cabecalhoDoc('Termo Aditivo');
+      rgb(C.pt);font('bold',11);doc.text('TERMO ADITIVO N. '+(_modo.seq||'')+' AO CONTRATO N. '+baseT,pw/2,y,{align:'center'});y+=5.5;
+      font('normal',8.5);rgb(C.cesc);doc.text('Contrato de Prestacao de Servicos — Locacao e Operacao de Equipamentos Audiovisuais',pw/2,y,{align:'center'});y+=9;
+      blocoPartes();
+
+      clausula('1','OBJETO DO TERMO ADITIVO');y+=2;
+      txtLine('As partes acima qualificadas, de comum acordo, resolvem aditar o Contrato de Prestacao de Servicos N. '+baseT+', para acrescentar ao seu objeto os equipamentos e/ou servicos relacionados no Anexo 1 deste Termo, destinados ao mesmo evento.');
+      txtLine('Os itens deste Termo somam-se aos ja contratados e seguem as mesmas condicoes de entrega, montagem, operacao e desmontagem do contrato original.');y+=2;
+
+      clausula('2','EVENTO');y+=2;
+      campo('Local do Evento',localEv+(tipoEv?' — '+tipoEv:''));
+      if(endEvCompleto)campo('Endereco do Evento',endEvCompleto);
+      campo2('Data(s) do Evento',datasEvento,'Horario',horarioEv||'—');
+      campo2('Montagem',montagemStr||'—','Desmontagem',desmontagemStr||'—');y+=2;
+
+      clausula('3','VALOR DO ADITIVO E FORMA DE PAGAMENTO');y+=2;
+      blocoValorPgto('VALOR DESTE ADITIVO',valorFmt);
+
+      clausula('4','VALOR TOTAL ATUALIZADO DO CONTRATO');y+=2;
+      txtLine('Com a inclusao deste Termo, o valor total do Contrato N. '+baseT+' passa a ser o seguinte:');y+=1;
+      blocoComposicao(_modo.composicao,'VALOR TOTAL ATUALIZADO');y+=1;
+
+      clausula('5','RATIFICACAO');y+=2;
+      txtLine('Permanecem inalteradas e em pleno vigor todas as demais clausulas e condicoes do Contrato N. '+baseT+' que nao tenham sido expressamente modificadas por este Termo, inclusive as de responsabilidade, cancelamento, falhas nos equipamentos, infraestrutura e foro, que se aplicam tambem aos itens aqui acrescentados.');
+      txtLine('Este Termo Aditivo e parte integrante e inseparavel do contrato original.');y+=2;
+
+      blocoObsEAssinatura();
+      desenharAnexo('ANEXO 1 — ITENS ACRESCENTADOS PELO TERMO ADITIVO','Termo Aditivo N. '+numOrc+' ao Contrato N. '+baseT+' | '+cli,
+        'Este Anexo e parte integrante e inseparavel do Termo Aditivo N. '+numOrc+' ao Contrato N. '+baseT+'.');
+      rodapeTodasPaginas();
+      doc.save('Termo_Aditivo_'+String(numOrc).replace(/[^0-9A-Za-z]+/g,'-')+'_'+_nomeCliArq+'.pdf');
+      if(typeof _contratoAutoMarcarEnviadoAposGerar==='function') _contratoAutoMarcarEnviadoAposGerar();
+      return;
+    }
+
+    var _ehAtualizado=(_modo.tipo==='atualizado');
+
     // ── Cabeçalho ──
-    fill(C.pt);doc.rect(0,0,pw,22,'F');fill(C.vm);doc.rect(0,19,pw,3.5,'F');
-    rgb(C.br);font('bold',13);doc.text('CRAZY SOM AUDIOVISUAIS',ml,10);
-    font('normal',7);rgb([180,180,180]);doc.text('CRAZY COMERCIO E LOCACAO DE EQUIPAMENTOS LTDA. — CNPJ: 10.909.827/0001-76',ml,15.5);
-    font('bold',8);rgb(C.br);doc.text('N. '+numOrc,pw-mr,10,{align:'right'});
-    font('normal',7);rgb([180,180,180]);doc.text('Contrato',pw-mr,15,{align:'right'});
-    y=28;
+    cabecalhoDoc(_ehAtualizado?'Contrato Atualizado':'Contrato');
     rgb(C.pt);font('bold',11);doc.text('CONTRATO DE PRESTACAO DE SERVICOS',pw/2,y,{align:'center'});y+=5.5;
-    font('normal',8.5);rgb(C.cesc);doc.text('Locacao e Operacao de Equipamentos Audiovisuais',pw/2,y,{align:'center'});y+=9;
+    font('normal',8.5);rgb(C.cesc);doc.text('Locacao e Operacao de Equipamentos Audiovisuais',pw/2,y,{align:'center'});y+=_ehAtualizado?5:9;
+    if(_ehAtualizado){
+      font('bold',8);rgb(C.vm);doc.text('VERSAO ATUALIZADA — INCLUI '+(_modo.aditivosRot||[]).join(', ').toUpperCase(),pw/2,y,{align:'center'});y+=8;
+    }
 
     // Partes
-    fill(C.clt);doc.rect(ml,y-3.5,cw,27,'F');fill(C.vm);doc.rect(ml,y-3.5,2.5,27,'F');
-    font('bold',8.5);rgb(C.pt);doc.text('CONTRATADA',ml+5,y);font('normal',7.5);rgb(C.cesc);
-    doc.text('CRAZY COMERCIO E LOCACAO DE EQUIPAMENTOS LTDA.',ml+5,y+5);
-    doc.text('CNPJ: 10.909.827/0001-76',ml+5,y+10);
-    doc.text('Rua Osvaldo Cruz, n. 36 — Bairro Niteroi — Canoas/RS',ml+5,y+15);
-    doc.text(_contratoRepLinha(),ml+5,y+20);
-    y+=30;
-    fill(C.cinzaf);doc.rect(ml,y-3.5,cw,27,'F');fill(C.vm);doc.rect(ml,y-3.5,2.5,27,'F');
-    font('bold',8.5);rgb(C.pt);doc.text('CONTRATANTE',ml+5,y);font('normal',7.5);rgb(C.cesc);
-    doc.text(cli,ml+5,y+5);
-    doc.text('CPF/CNPJ: '+(docCli||'—'),ml+5,y+10);
-    doc.text(doc.splitTextToSize('Endereco: '+(endCliCompleto||'—'),cw-8)[0],ml+5,y+15);
-    if(telCli)doc.text('Contato: '+telCli,ml+5,y+20);
-    y+=32;
+    blocoPartes();
 
     // Cláusulas
     clausula('1','OBJETO DO CONTRATO');y+=2;
     txtLine('O presente contrato tem por objeto a locacao de equipamentos audiovisuais e/ou prestacao de servicos tecnicos, incluindo transporte, montagem, instalacao, operacao tecnica e desmontagem dos equipamentos para o evento abaixo especificado.');
-    txtLine('A lista detalhada dos equipamentos e equipe tecnica consta no Anexo 1, parte integrante e inseparavel deste contrato.');y+=2;
+    txtLine('A lista detalhada dos equipamentos e equipe tecnica consta no Anexo 1, parte integrante e inseparavel deste contrato.');
+    if(_ehAtualizado){
+      txtLine('Este instrumento consolida o contrato original N. '+numOrc+' e o(s) '+(_modo.aditivosRot||[]).join(', ')+', incorporando ao objeto os itens acrescentados, identificados no Anexo 1. Ele substitui integralmente as versoes anteriores e passa a ser o unico instrumento valido entre as partes para este evento.');
+    }
+    y+=2;
 
     clausula('2','LOCAL, DATA E HORARIOS');y+=2;
     campo('Local do Evento',localEv+(tipoEv?' — '+tipoEv:''));
@@ -39785,18 +40155,8 @@ function gerarContrato(){
     txtLine('A CONTRATADA disponibilizara os equipamentos e servicos especificados no Anexo 1 em perfeito estado de funcionamento, com equipe tecnica qualificada para montagem, operacao e desmontagem.');y+=2;
 
     clausula('4','VALOR E FORMA DE PAGAMENTO');y+=2;
-    checkY(35);fill(C.vm);doc.rect(ml,y-3,cw,10,'F');rgb(C.br);font('bold',10.5);
-    doc.text('VALOR TOTAL DO CONTRATO: '+valorFmt,pw/2,y+3,{align:'center'});y+=13;
-    rgb(C.pt);font('bold',8);txtLine('Condicoes de Pagamento:');
-    font('normal',8);rgb(C.cesc);
-    linhasPgto.forEach(function(p){txtLine('• '+p,ml,cw-4,5);});y+=2;
-    checkY(30);fill([248,248,248]);doc.rect(ml,y-3,cw,26,'F');draw(C.clt);doc.rect(ml,y-3,cw,26,'S');
-    font('bold',7.5);rgb(C.cesc);doc.text('DADOS BANCARIOS:',ml+3,y);font('normal',7.5);
-    doc.text('Chave PIX (CNPJ): 10909827000176',ml+3,y+5);
-    doc.text('Caixa Economica Federal (104): Agencia 0433 | Operacao 003 | Conta 1414-0',ml+3,y+10);
-    doc.text('Itau Unibanco (341): Agencia 0296 | Conta 23740-7',ml+3,y+15);
-    doc.text('Favorecido: Crazy Comercio e Locacao de Equipamentos LTDA.',ml+3,y+20);
-    y+=30;font('italic',7.5);rgb(C.cmed);txtLine('Em caso de atraso: multa de 2% + juros de 1% ao mes.');font('normal',8.5);y+=1;
+    blocoValorPgto('VALOR TOTAL DO CONTRATO',valorFmt);
+    if(_ehAtualizado){ blocoComposicao(_modo.composicao,'VALOR TOTAL DO CONTRATO'); }
 
     clausula('5','OBRIGACOES DAS PARTES');y+=2;
     font('bold',8);rgb(C.pt);txtLine('Obrigacoes da CONTRATADA:');font('normal',8);rgb(C.cesc);
@@ -39814,67 +40174,16 @@ function gerarContrato(){
     clausula('10','DISPOSICOES GERAIS');y+=2;txtLine('Quaisquer alteracoes devem ser feitas por escrito e assinadas por ambas as partes. Foro: Comarca de Canoas/RS.');y+=2;
 
     // Assinaturas contrato
-    if(obsExtra){checkY(20);y+=2;clausula('','OBSERVACOES ADICIONAIS');y+=1;font('normal',8);rgb(C.pt);doc.splitTextToSize(obsExtra,cw).forEach(function(l){checkY(8);doc.text(l,ml,y);y+=5;});y+=4;}
-    checkY(52);y+=3;rgb(C.pt);font('normal',8.5);doc.text('Canoas/RS, '+dataContrato+'.',ml,y);y+=10;
-    assinBlock(col1,col2,larg);
+    blocoObsEAssinatura();
 
     // ── ANEXO 1 ──
-    doc.addPage();y=mt;
-    fill(C.pt);doc.rect(0,0,pw,22,'F');fill(C.vm);doc.rect(0,19,pw,3.5,'F');
-    rgb(C.br);font('bold',11);doc.text('ANEXO 1 — LISTA DE EQUIPAMENTOS E SERVICOS',pw/2,10,{align:'center'});
-    font('normal',7);rgb([180,180,180]);doc.text('Contrato N. '+numOrc+' | '+cli,pw/2,16,{align:'center'});
-    y=28;
-    fill(C.cinzaf);doc.rect(ml,y-3,cw,14,'F');draw(C.clt);doc.rect(ml,y-3,cw,14,'S');
-    font('bold',7.5);rgb(C.cmed);doc.text('Local:',ml+3,y+1);font('normal',7.5);rgb(C.pt);doc.text(localEv||endEvCompleto||'—',ml+16,y+1);
-    font('bold',7.5);rgb(C.cmed);doc.text('Data:',ml+3,y+6);font('normal',7.5);rgb(C.pt);doc.text(datasEvento||'—',ml+16,y+6);
-    font('bold',7.5);rgb(C.cmed);doc.text('Horario:',ml+3,y+11);font('normal',7.5);rgb(C.pt);doc.text(horarioEv||'—',ml+20,y+11);
-    if(consultor){font('bold',7.5);rgb(C.cmed);doc.text('Consultor:',ml+cw/2,y+1);font('normal',7.5);rgb(C.pt);doc.text(consultor,ml+cw/2+20,y+1);}
-    y+=18;
-
-    // Tabela
-    var ALT_HDR=8,ALT_SEC=7,ALT_ITEM=7,PAD=4.5;
-    if(linhasAnexo.length===0){rgb(C.cmed);font('normal',8);doc.text('Nenhum equipamento cadastrado.',ml,y);y+=8;}
-    else{
-      fill(C.pt);doc.rect(ml,y,cw,ALT_HDR,'F');rgb(C.br);font('bold',8);
-      doc.text('QTD',ml+3,y+PAD);doc.text('DESCRICAO DO EQUIPAMENTO / SERVICO',ml+18,y+PAD);
-      y+=ALT_HDR+1;
-      var par=false;
-      linhasAnexo.forEach(function(item){
-        checkY(18);
-        if(item.tipo==='ambiente'){
-          y+=2;fill(C.vm);doc.rect(ml,y,cw,ALT_SEC,'F');rgb(C.br);font('bold',8.5);
-          doc.text('  AMBIENTE: '+item.nome.toUpperCase(),ml+3,y+PAD);y+=ALT_SEC+1;par=false;
-        }else if(item.tipo==='secao'){
-          y+=1;fill(C.vm);doc.rect(ml,y,cw,ALT_SEC-1,'F');fill(C.pt);doc.rect(ml,y,3,ALT_SEC-1,'F');
-          rgb(C.br);font('bold',7.5);doc.text('  '+item.nome.toUpperCase(),ml+6,y+3.5);y+=ALT_SEC;par=false;
-        }else{
-          var descLines=doc.splitTextToSize(item.desc||'—',cw-32);
-          var itemH=ALT_ITEM+(descLines.length>1?(descLines.length-1)*5:0);
-          if(par){fill([255,245,245]);doc.rect(ml,y,cw,itemH,'F');}
-          draw([230,230,230]);doc.line(ml,y+itemH,ml+cw,y+itemH);
-          rgb(C.pt);font('bold',8);doc.text(String(item.qty).padStart(2,'0'),ml+4,y+PAD);
-          font('normal',8);descLines.forEach(function(dl,di){rgb(C.pt);doc.text(dl,ml+18,y+PAD+(di*5));});
-          
-          y+=itemH+0.5;par=!par;
-        }
-      });
-      draw(C.clt);doc.line(ml,y,ml+cw,y);y+=2;
-    }
-
-    // Assinaturas Anexo 1
-    checkY(52);y+=6;draw(C.clt);doc.line(ml,y,pw-mr,y);y+=4;
-    font('italic',7);rgb(C.cmed);doc.text('Este Anexo e parte integrante e inseparavel do Contrato N. '+numOrc+'.',ml,y);y+=9;
-    assinBlock(col1,col2,larg);
+    desenharAnexo('ANEXO 1 — LISTA DE EQUIPAMENTOS E SERVICOS',
+      'Contrato N. '+numOrc+(_ehAtualizado?' (atualizado)':'')+' | '+cli,
+      'Este Anexo e parte integrante e inseparavel do Contrato N. '+numOrc+(_ehAtualizado?' (versao atualizada com aditivos)':'')+'.');
 
     // Rodapé todas as páginas
-    var totalPag=doc.internal.getNumberOfPages();
-    for(var p=1;p<=totalPag;p++){
-      doc.setPage(p);fill(C.vm);doc.rect(0,ph-9,pw,9,'F');
-      rgb(C.br);font('normal',6);
-      doc.text('Crazy Som Audiovisuais — Rua Osvaldo Cruz, 36 — Canoas/RS — CNPJ: 10.909.827/0001-76',pw/2,ph-4,{align:'center'});
-      doc.text('Pag. '+p+' / '+totalPag,pw-mr,ph-4,{align:'right'});
-    }
-    var nomeArq='Contrato_'+numOrc+'_'+(cli||'cliente').replace(/[^a-zA-Z0-9\s]/g,'').trim().replace(/\s+/g,'_')+'.pdf';
+    rodapeTodasPaginas();
+    var nomeArq=(_ehAtualizado?'Contrato_Atualizado_':'Contrato_')+numOrc+'_'+_nomeCliArq+'.pdf';
     doc.save(nomeArq);
     if(typeof _contratoAutoMarcarEnviadoAposGerar==='function') _contratoAutoMarcarEnviadoAposGerar();
   }
@@ -39898,6 +40207,9 @@ function gerarContrato(){
         <button onclick="confirmarGerarContrato()" style="padding:9px 20px;background:var(--R);color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:12px;font-weight:800">📄 Gerar PDF do Contrato</button>
       </div>
     </div>
+
+    <!-- ADITIVOS: contrato atualizado x termo aditivo -->
+    <div id="pc-modo-box" style="display:none;background:var(--surface-2);border:2px solid #3949ab;border-radius:8px;margin-bottom:12px;padding:12px 14px;font-size:12px;color:var(--text)"></div>
 
     <!-- DADOS DO CLIENTE -->
     <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;margin-bottom:12px;overflow:hidden">
