@@ -888,6 +888,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       <span id="home-user-nome">—</span>
       <small id="home-user-cargo">—</small>
       <br>
+      <button id="home-btn-atualizar" class="ubtn" onclick="atualizarMenuAbrir(event,this)" title="Atualizar — buscar o que foi salvo pelos outros usuários ou carregar a nova versão do sistema" style="margin-top:6px;font-size:12px;padding:6px 10px;background:#1565c0;color:#fff;border-color:#1565c0;font-weight:700">🔄 Atualizar</button>
       <button id="theme-toggle-btn" class="ubtn" onclick="alternarTema()" title="Alternar tema claro/escuro" style="margin-top:6px;font-size:14px;padding:6px 10px">🌙</button>
       <button class="ubtn" onclick="logout()" style="margin-top:6px">Logout</button>
     </div>
@@ -12582,11 +12583,21 @@ function _atualizarBtnVoltarFloat(){
 //                           uma versão nova do próprio sistema, sem perder
 //                           o login (ver _tentarReloginAutomatico()).
 // ════════════════════════════════════════════════════════
-function atualizarMenuAbrir(ev){
+function atualizarMenuAbrir(ev, ancora){
   if(ev) ev.stopPropagation();
   var m=document.getElementById('atualizar-menu');
   if(!m) return;
-  m.classList.toggle('aberto');
+  var abrir=!m.classList.contains('aberto');
+  // Aberto pelo botão do topo da home: o menu aparece logo abaixo dele.
+  // Pelo botão flutuante: volta à posição padrão (canto inferior).
+  if(abrir && ancora && ancora.getBoundingClientRect){
+    var r=ancora.getBoundingClientRect();
+    m.style.top=(r.bottom+6)+'px'; m.style.bottom='auto';
+    m.style.left='auto'; m.style.right=Math.max(10, window.innerWidth-r.right)+'px';
+  }else if(abrir){
+    m.style.top=''; m.style.bottom=''; m.style.left=''; m.style.right='';
+  }
+  m.classList.toggle('aberto', abrir);
 }
 function atualizarMenuFechar(){
   var m=document.getElementById('atualizar-menu');
@@ -12596,7 +12607,7 @@ document.addEventListener('click',function(ev){
   var m=document.getElementById('atualizar-menu');
   if(!m||!m.classList.contains('aberto')) return;
   if(m.contains(ev.target)) return;
-  if(ev.target && ev.target.id==='btn-atualizar-float') return;
+  if(ev.target && (ev.target.id==='btn-atualizar-float'||ev.target.id==='home-btn-atualizar')) return;
   atualizarMenuFechar();
 });
 
@@ -12608,6 +12619,8 @@ async function atualizarDadosAgora(){
   _atualizandoDados=true;
   var btn=document.getElementById('btn-atualizar-float');
   if(btn) btn.classList.add('girando');
+  var _hb=document.getElementById('home-btn-atualizar');
+  if(_hb){ _hb.disabled=true; _hb.textContent='⏳ Atualizando…'; }
   _toastMostrar('🔄 Buscando o que foi salvo pelas outras pessoas...','');
   var falhas=[];
   async function passo(nome, fn){
@@ -12649,6 +12662,7 @@ async function atualizarDadosAgora(){
   if(homeOv&&!homeOv.classList.contains('hidden')&&typeof _renderizarHome==='function') _renderizarHome();
 
   if(btn) btn.classList.remove('girando');
+  if(_hb){ _hb.disabled=false; _hb.textContent='🔄 Atualizar'; }
   _atualizandoDados=false;
   _toastMostrar(falhas.length
     ? ('🔄 Dados atualizados, com pendências em: '+falhas.join(', ')+'.')
