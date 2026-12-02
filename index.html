@@ -14119,8 +14119,8 @@ async function gerarOS(gestao){
 // aberto na tela).
 // Quadro da OS Gestão: TODAS as linhas da Logística (inclusive as que a OS
 // Equipe esconde), com quantidade, valor unitário, diárias e total.
-function _osBlocoGestaoLogistica(st){
-  var sec=st&&st.logistica;
+function _osBlocoGestaoSecao(st, chave, titulo, descricao, rotuloTotal){
+  var sec=st&&st[chave];
   var ambs=(sec&&sec.ambientes)||[{id:'default',nome:'Geral'}];
   var ids=ambs.map(function(a){ return a.id; });
   Object.keys((sec&&sec.rows)||{}).forEach(function(k){ if(ids.indexOf(k)<0){ ids.push(k); ambs=ambs.concat([{id:k,nome:k}]); } });
@@ -14142,13 +14142,33 @@ function _osBlocoGestaoLogistica(st){
         +'<td style="text-align:right;padding:4px 7px;font-size:11px;font-weight:bold;border-bottom:1px solid #ddd">'+moeda(t)+'</td></tr>';
     });
   });
-  if(!n) corpo='<tr><td colspan="5" style="padding:10px;text-align:center;color:#888;font-size:11px">Nenhum item de logística lançado neste orçamento.</td></tr>';
-  return '<div class="xt">🚚 LOGÍSTICA DO EVENTO — GESTÃO</div>'
-    +'<div class="xh">Equipe de montagem e desmontagem, carregadores, alimentação, frete e demais custos de logística lançados no orçamento.</div>'
+  if(!n) corpo='<tr><td colspan="5" style="padding:10px;text-align:center;color:#888;font-size:11px">Nenhum item lançado neste orçamento.</td></tr>';
+  if(!n && chave!=='logistica') return {html:'', total:0, n:0};
+  var html='<div class="xt">'+titulo+' — GESTÃO</div>'
+    +'<div class="xh">'+descricao+'</div>'
     +'<table class="eq"><thead><tr><th style="width:48px">QTD</th><th>DESCRIÇÃO</th><th style="width:95px;text-align:right">VALOR UNIT.</th><th style="width:60px;text-align:center">DIÁRIAS</th><th style="width:105px;text-align:right">TOTAL</th></tr></thead><tbody>'
     +corpo
-    +(n?'<tr><td colspan="4" style="text-align:right;padding:6px 7px;font-size:12px;font-weight:900">TOTAL LOGÍSTICA (s/ imposto)</td><td style="text-align:right;padding:6px 7px;font-size:12px;font-weight:900;color:#c0001a">'+moeda(total)+'</td></tr>':'')
+    +(n?'<tr><td colspan="4" style="text-align:right;padding:6px 7px;font-size:12px;font-weight:900">TOTAL '+rotuloTotal+' (s/ imposto)</td><td style="text-align:right;padding:6px 7px;font-size:12px;font-weight:900;color:#c0001a">'+moeda(total)+'</td></tr>':'')
     +'</tbody></table>';
+  return {html:html, total:total, n:n};
+}
+
+// OS Gestão: Serviço (técnicos, operadores) e Logística, cada um com
+// quantidade, valor unitário, diárias e total, e o total dos dois no fim.
+function _osBlocoGestaoLogistica(st){
+  var sv=_osBlocoGestaoSecao(st,'servico','🔧 SERVIÇO / EQUIPE TÉCNICA',
+    'Técnicos, operadores e auxiliares lançados no orçamento.','SERVIÇO');
+  var lg=_osBlocoGestaoSecao(st,'logistica','🚚 LOGÍSTICA DO EVENTO',
+    'Equipe de montagem e desmontagem, carregadores, alimentação, frete e demais custos de logística lançados no orçamento.','LOGÍSTICA');
+  var html=sv.html+lg.html;
+  if(sv.n && lg.n){
+    var t=sv.total+lg.total;
+    html+='<table class="eq" style="margin-top:6px"><tbody><tr>'
+      +'<td style="text-align:right;padding:7px;font-size:13px;font-weight:900;background:#f7f7f7;border:1px solid #ddd;-webkit-print-color-adjust:exact;print-color-adjust:exact">TOTAL SERVIÇO + LOGÍSTICA (s/ imposto)</td>'
+      +'<td style="width:130px;text-align:right;padding:7px;font-size:13px;font-weight:900;color:#c0001a;background:#f7f7f7;border:1px solid #ddd;-webkit-print-color-adjust:exact;print-color-adjust:exact">R$ '+t.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'</td>'
+      +'</tr></tbody></table>';
+  }
+  return html;
 }
 
 function _montarOSHtml(form, dadosCompletos, avisoAditivos, opts){
