@@ -942,6 +942,12 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
         <div class="home-card-desc">OS da equipe + a logística completa do evento (montagem, desmontagem, carregadores, alimentação, frete) com quantidades e valores</div>
       </div>
 
+      <div class="home-card green" id="home-btn-fat" onclick="fatAbrirModulo();fecharHome()">
+        <div class="home-card-ico">🧾</div>
+        <div class="home-card-title">Faturamento</div>
+        <div class="home-card-desc">Emissão de faturas de locação — puxa cliente e valor do orçamento, numeração automática e PDF</div>
+      </div>
+
     </div>
 
     <!-- BUSCA INLINE (oculta por padrão) -->
@@ -1628,6 +1634,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       <div class="rel-tab" onclick="admAba('anexos')">📎 Anexos</div>
       <div class="rel-tab" onclick="admAba('googleagenda')">🗓️ Google Agenda</div>
       <div class="rel-tab" onclick="admAba('contrato')">✍️ Assinatura do Contrato</div>
+      <div class="rel-tab" onclick="admAba('faturamento')">🧾 Faturamento</div>
     </div>
     <!-- ABA Usuários -->
     <div class="rel-pane active" id="admpane-usuarios">
@@ -1838,6 +1845,17 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       </div>
     </div>
     <!-- ABA Assinatura do Contrato -->
+    <div class="rel-pane" id="admpane-faturamento">
+      <div style="display:flex;flex-direction:column;gap:12px;max-width:720px">
+        <p style="font-size:11.5px;color:var(--text-muted);margin:0">
+          Numeração das faturas: formato <b>NN/AA</b> (ex.: <b>05/26</b>), em sequência automática por ano.
+          Informe o <b>último número já emitido</b> — a próxima fatura sai com o número seguinte.
+          Use para continuar a sequência das faturas feitas fora do sistema (ex.: se a última foi a 05/26, informe <b>5</b>).
+          Números que já estão em uso no sistema são pulados automaticamente.
+        </p>
+        <div id="fat-adm-box"></div>
+      </div>
+    </div>
     <div class="rel-pane" id="admpane-contrato">
       <div style="display:flex;flex-direction:column;gap:14px;max-width:620px">
         <p style="font-size:11.5px;color:var(--text-muted);margin:0">
@@ -3917,6 +3935,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
     <button class="btn btn-o" onclick="abrirTipo()" title="Gerar PDF do orçamento">📄 PDF</button>
     <button class="btn btn-o" id="btn-download" onclick="downloadPDF()" title="Baixar o PDF gerado">⬇️ Download</button>
     <button class="btn btn-o" id="btn-contrato" onclick="abrirPreviewContrato()" title="Pré-visualizar e editar dados antes de gerar o contrato em PDF">📝 Contrato</button>
+    <button class="btn btn-o" id="btn-fatura" onclick="fatAbrirDoOrcamento()" title="Emitir a fatura de locação deste orçamento — puxa cliente e valor total">🧾 Fatura</button>
     <button class="btn btn-o" id="btn-os" onclick="gerarOS()" title="Gerar a Ordem de Serviço da Equipe — equipamentos e serviços, sem valores nem custos de logística">📋 OS Equipe</button>
     <button class="btn btn-o" id="btn-os-gestao" onclick="gerarOSGestao()" style="display:none" title="Gerar a Ordem de Serviço de Gestão — a OS da equipe + a logística completa (montagem, desmontagem, carregadores, alimentação, frete…) com quantidades e valores. Só para a gestão de logística.">🚚 OS Gestão</button>
     <button class="btn btn-b" id="btn-agenda" onclick="googleAgendaEnviarOS()" title="Enviar Montagem/Evento/Desmontagem para o Google Agenda da empresa">📅 Agenda</button>
@@ -32815,6 +32834,7 @@ var DASH_MODULOS = [
   {id:'mod-led',        card:'home-btn-led',        label:'🟥 Disponibilidade de LED',     grupo:'Operacional'},
   {id:'mod-estoque-eq', card:'home-btn-estoque-eq', label:'📦 Disponibilidade de Equipamento', grupo:'Operacional'},
   {id:'mod-os',         card:'home-btn-os',         label:'📋 OS Equipe / OS Gestão',    grupo:'Operacional'},
+  {id:'mod-fat',        card:'home-btn-fat',        label:'🧾 Faturamento',               grupo:'Operacional'},
   // ── Cadastros ──
   {id:'mod-clientes',   card:'home-btn-clientes',   label:'👥 Cadastro de Clientes',      grupo:'Cadastros'},
   {id:'mod-eventos',    card:'home-btn-eventos',    label:'🎪 Cadastro de Eventos',       grupo:'Cadastros'},
@@ -33128,7 +33148,7 @@ function dashTemAcesso(dashId){
 
 function admAba(aba){
   document.querySelectorAll('#adm-ov .rel-tab').forEach(function(t,i){
-    var abas=['usuarios','cargos','permissoes','dashboards','tiposevento','tipostarefa','categoriasproduto','gruposproduto','subgruposproduto','enderecosproduto','painelled','estoqueeq','precos','anexos','googleagenda','contrato'];
+    var abas=['usuarios','cargos','permissoes','dashboards','tiposevento','tipostarefa','categoriasproduto','gruposproduto','subgruposproduto','enderecosproduto','painelled','estoqueeq','precos','anexos','googleagenda','contrato','faturamento'];
     t.classList.toggle('active',abas[i]===aba);
   });
   document.querySelectorAll('#adm-ov .rel-pane').forEach(function(p){p.classList.remove('active');});
@@ -33149,6 +33169,7 @@ function admAba(aba){
   if(aba==='precos'){ _precoRascunho={}; _precoRestaurarPendente=false; precosRenderAdmin(); }
   if(aba==='anexos') anxDiagRenderAdmin();
   if(aba==='googleagenda') googleAgendaRenderAdmin();
+  if(aba==='faturamento') fatAdminRender();
 }
 
 function permRenderizar(){
@@ -39824,6 +39845,562 @@ function _pcModoSelecionado(){
     if(!confirm('O valor digitado ('+_pcFmtR(vEd)+') é diferente da soma do original com os aditivos ('+_pcFmtR(c.total)+').\n\nO contrato vai sair com '+_pcFmtR(vEd)+' no valor total, mas a composição continua mostrando cada documento. Continuar?')) return {erro:'Geração cancelada. Ajuste o valor e tente de novo.'};
   }
   return c;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   MÓDULO DE FATURAMENTO
+   ──────────────────────────────────────────────────────────────────────────
+   "preciso de um módulo de faturamento, o modelo segue em anexo, onde o
+   sistema puxa automaticamente os dados do cliente e valor total; o primeiro
+   campo de quantidade e discriminação devem ter o mesmo texto do modelo e
+   os demais em branco, todos editáveis".
+
+   • Abre de dois jeitos: botão "🧾 Fatura" no orçamento aberto (puxa da
+     tela) e card "🧾 Faturamento" no Back Office (lista das faturas e
+     nova fatura pelo nº do orçamento).
+   • Puxa do orçamento: razão social, CNPJ/CPF, endereço, cidade/UF, CEP,
+     bairro, telefone, nº do orçamento, valor total, condição de pagamento
+     e vencimento (primeira parcela em aberto).
+   • Linha 1: 1 × "LOCAÇÃO DE EQUIPAMENTOS AUDIOVISUAIS, CONFORME CONTRATO
+     <nº>." com o valor total. Linhas 2 a 5 em branco. Tudo editável.
+   • Numeração "NN/AA" sugerida em sequência por ano (editável). As faturas
+     ficam gravadas em system/faturas — dá para reabrir, corrigir e
+     reimprimir. O PDF segue o layout do modelo da Rafaela (Excel).
+   ══════════════════════════════════════════════════════════════════════════ */
+var FAT_LOGO_PNG='data:image/png;base64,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';
+var FAT_OBS_PADRAO='OBS: A Lei Complementar 116/2003, Item 3.1 prevê que a atividade de locação de equipamentos não esta sujeita ao ISSQN e emissão de nota fiscal.';
+var FAT_PIX_PADRAO='10909827000176';
+var FAT_LINHAS=5;
+var _fatLista=null;     // faturas gravadas (cache da tela)
+var _fatAtual=null;     // fatura em edição
+
+function _fatRef(){ return fbDb.collection('system').doc('faturas'); }
+function _fatHoje(){ var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function _fatBr(iso){ if(!iso) return ''; var p=String(iso).split('-'); return p.length===3?(p[2]+'/'+p[1]+'/'+p[0]):iso; }
+function _fatMoeda(v){ return (Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+// Aceita "9.400,00", "9400,5", "9400.50" ou número.
+function _fatNum(v){
+  if(typeof v==='number') return v;
+  var s=String(v==null?'':v).replace(/[R$\s]/g,'');
+  if(!s) return NaN;
+  if(s.indexOf(',')>=0) s=s.replace(/\./g,'').replace(',','.');
+  var n=parseFloat(s);
+  return isNaN(n)?NaN:n;
+}
+function _fatAnoCurto(iso){ var y=String(iso||_fatHoje()).slice(0,4); return y.slice(2); }
+
+/* ── Dados do orçamento → fatura ─────────────────────────────────────────── */
+function _fatCidadeUf(txt){
+  var t=String(txt||'').trim(), uf='';
+  var m=t.match(/^(.*?)[\s]*[\/\-–][\s]*([A-Za-z]{2})$/);
+  if(m){ t=m[1].trim(); uf=m[2].toUpperCase(); }
+  return {cidade:t, uf:uf};
+}
+function _fatDoOrcamento(form, dados, valorTotal){
+  form=form||{}; dados=dados||{};
+  var cu=_fatCidadeUf(form['f-cidade']);
+  var end=[form['f-end'],form['f-endnum']].filter(Boolean).join(', ');
+  var num=form['f-num']||'';
+  // Condição e vencimento a partir das parcelas do financeiro.
+  var parc=(dados.finParcelas||[]).filter(function(p){ return p; });
+  var abertas=parc.filter(function(p){ return p.status!=='pago' && p.status!=='recebido'; });
+  var venc=(abertas[0]&&abertas[0].data)||(parc[0]&&parc[0].data)||'';
+  var cond='';
+  if(parc.length===1) cond=(parc[0].forma?parc[0].forma+' — ':'')+'A vista';
+  else if(parc.length>1) cond=parc.length+' parcelas';
+  if(!cond){ cond=String(form['f-pgto']||'').split('\n')[0].trim(); }
+  if(!cond) cond='A vista';
+  var total=Math.round((Number(valorTotal)||0)*100)/100;
+  var linhas=[{qtd:'1', desc:'LOCAÇÃO DE EQUIPAMENTOS AUDIOVISUAIS, CONFORME CONTRATO '+num+'.', unit:total, total:total}];
+  for(var i=1;i<FAT_LINHAS;i++) linhas.push({qtd:'',desc:'',unit:'',total:''});
+  return {
+    id:'', numero:'', emissao:_fatHoje(), vencimento:venc, cond:cond, pedido:'',
+    orcNum:num, driveId:'', pix:FAT_PIX_PADRAO,
+    cliente:{razao:form['f-cliente']||'', cnpj:form['f-doc']||'', end:end, cidade:cu.cidade, uf:cu.uf,
+             cep:form['f-cep']||'', bairro:form['f-bairro']||'', tel:form['f-tel']||''},
+    linhas:linhas, obs:FAT_OBS_PADRAO, total:total
+  };
+}
+
+/* ── Gravação ────────────────────────────────────────────────────────────── */
+async function _fatCarregar(){
+  var snap=await _fatRef().get();
+  var d=(snap.exists&&snap.data())||{};
+  _fatLista=Object.keys(d.itens||{}).map(function(k){ return d.itens[k]; })
+    .sort(function(a,b){ return String(b.emissao||'').localeCompare(String(a.emissao||'')) || String(b.numero).localeCompare(String(a.numero)); });
+  return d;
+}
+// Numeração automática NN/AA. O ponto de partida é o "último número emitido"
+// de cada ano, que o administrador ajusta em Admin > 🧾 Faturamento. A
+// fatura nova recebe o próximo número DENTRO da gravação (transação), então
+// duas pessoas emitindo ao mesmo tempo nunca pegam o mesmo número.
+function _fatProximoDe(seq, itens, yy){
+  var n=(Number(seq&&seq[yy])||0)+1;
+  var usados={};
+  Object.keys(itens||{}).forEach(function(k){ if(itens[k]&&itens[k].numero) usados[itens[k].numero]=true; });
+  while(usados[String(n).padStart(2,'0')+'/'+yy]) n++;
+  return n;
+}
+async function _fatSugerirNumero(emissao){
+  var yy=_fatAnoCurto(emissao);
+  var d={};
+  try{ d=await _fatCarregar(); }catch(e){ console.warn('faturas:',e); }
+  return String(_fatProximoDe(d.seq||{}, d.itens||{}, yy)).padStart(2,'0')+'/'+yy;
+}
+async function _fatGravar(f){
+  var res={ok:false};
+  await fbDb.runTransaction(async function(t){
+    var snap=await t.get(_fatRef());
+    var d=(snap.exists&&snap.data())||{};
+    var itens=d.itens||{}, seq=d.seq||{};
+    var nova=!f.id || !itens[f.id];
+    if(nova){
+      var yy=_fatAnoCurto(f.emissao);
+      var n=_fatProximoDe(seq, itens, yy);
+      f.numero=String(n).padStart(2,'0')+'/'+yy;
+      seq[yy]=n;
+      if(!f.id) f.id='fat_'+Date.now()+'_'+Math.random().toString(36).slice(2,7);
+    }else{
+      f.numero=itens[f.id].numero;   // número de fatura emitida não muda
+    }
+    var agora=new Date().toISOString();
+    var ant=itens[f.id]||{};
+    f.criadoEm=ant.criadoEm||agora; f.criadoPor=ant.criadoPor||((usuarioAtual&&usuarioAtual.nome)||'');
+    f.atualizadoEm=agora; f.atualizadoPor=(usuarioAtual&&usuarioAtual.nome)||'';
+    itens[f.id]=JSON.parse(JSON.stringify(f));
+    t.set(_fatRef(), {itens:itens, seq:seq});
+    res={ok:true, numero:f.numero};
+  });
+  return res;
+}
+
+/* ── Admin > 🧾 Faturamento: último número emitido por ano ───────────────── */
+async function fatAdminRender(){
+  var box=document.getElementById('fat-adm-box');
+  if(!box) return;
+  box.innerHTML='<div style="color:var(--text-muted);font-size:12px">⏳ Carregando…</div>';
+  var d={};
+  try{ d=await _fatCarregar(); }catch(e){ box.innerHTML='<div style="color:#ef5350">⚠️ '+eh(e.message)+'</div>'; return; }
+  var seq=d.seq||{}, itens=d.itens||{};
+  var anoAt=_fatAnoCurto(_fatHoje());
+  var anos=Object.keys(seq); if(anos.indexOf(anoAt)<0) anos.push(anoAt);
+  anos.sort().reverse();
+  var podeEditar=usuarioAtual && usuarioAtual.nivel==='adm';
+  var linhas=anos.map(function(yy){
+    var ult=Number(seq[yy])||0, prox=_fatProximoDe(seq,itens,yy);
+    var qtd=Object.keys(itens).filter(function(k){ return itens[k] && /\/(\d{2})$/.test(itens[k].numero||'') && String(itens[k].numero).slice(-2)===yy; }).length;
+    return '<tr style="border-bottom:1px solid var(--border)">'
+      +'<td style="padding:7px 8px;font-weight:800">20'+yy+'</td>'
+      +'<td style="padding:7px 8px">'+(podeEditar?'<input id="fat-adm-ult-'+yy+'" type="number" min="0" value="'+ult+'" style="width:90px;padding:5px 7px;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text)">':ult)+'</td>'
+      +'<td style="padding:7px 8px;font-weight:800;color:var(--R)">'+String(prox).padStart(2,'0')+'/'+yy+'</td>'
+      +'<td style="padding:7px 8px;color:var(--text-muted)">'+qtd+'</td>'
+      +'<td style="padding:7px 8px">'+(podeEditar?'<button class="btn btn-r btn-sm" onclick="fatAdminSalvar(\''+yy+'\')">💾 Salvar</button>':'')+'</td></tr>';
+  }).join('');
+  box.innerHTML='<table style="width:100%;border-collapse:collapse;font-size:12px;color:var(--text)"><thead><tr style="text-align:left;background:var(--surface-2)">'
+    +'<th style="padding:7px 8px">Ano</th><th style="padding:7px 8px">Último nº emitido</th><th style="padding:7px 8px">Próxima fatura</th><th style="padding:7px 8px">Faturas no sistema</th><th></th></tr></thead><tbody>'+linhas+'</tbody></table>'
+    +(podeEditar?'<div style="display:flex;gap:6px;align-items:center;margin-top:10px;font-size:11px;color:var(--text-muted)">Outro ano: <input id="fat-adm-ano-novo" type="number" min="2020" max="2099" placeholder="2027" style="width:80px;padding:5px 7px;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text)"> <button class="btn btn-o btn-sm" onclick="fatAdminAddAno()">➕ Adicionar</button></div>'
+      :'<div style="font-size:11px;color:var(--text-muted);margin-top:8px">Só o Administrador altera a numeração.</div>');
+}
+function fatAdminAddAno(){
+  var a=parseInt((document.getElementById('fat-adm-ano-novo')||{}).value,10);
+  if(!(a>=2020&&a<=2099)){ alert('Informe o ano com 4 dígitos (ex.: 2027).'); return; }
+  var yy=String(a).slice(2);
+  fatAdminSalvar(yy, 0);
+}
+async function fatAdminSalvar(yy, valorFixo){
+  if(!usuarioAtual || usuarioAtual.nivel!=='adm'){ alert('Só o Administrador altera a numeração.'); return; }
+  var el=document.getElementById('fat-adm-ult-'+yy);
+  var v=(valorFixo!==undefined)?valorFixo:parseInt(el&&el.value,10);
+  if(!(v>=0)){ alert('Informe um número válido (0 ou mais).'); return; }
+  try{
+    var aviso='';
+    await fbDb.runTransaction(async function(t){
+      var snap=await t.get(_fatRef());
+      var d=(snap.exists&&snap.data())||{};
+      var seq=d.seq||{}, itens=d.itens||{};
+      var maior=0;
+      Object.keys(itens).forEach(function(k){ var m=String((itens[k]&&itens[k].numero)||'').match(/^(\d+)\/(\d{2})$/); if(m&&m[2]===yy) maior=Math.max(maior,parseInt(m[1],10)); });
+      if(maior>v) aviso='\n\nAtenção: já existe a fatura '+String(maior).padStart(2,'0')+'/'+yy+' no sistema. Os números que já estão em uso são pulados automaticamente.';
+      seq[yy]=v;
+      t.set(_fatRef(), {itens:itens, seq:seq});
+    });
+    alert('✅ Último número de 20'+yy+' gravado: '+String(v).padStart(2,'0')+'/'+yy+'.\nA próxima fatura será '+String(v+1).padStart(2,'0')+'/'+yy+'.'+aviso);
+  }catch(e){ alert('⚠️ Erro ao gravar: '+e.message); }
+  fatAdminRender();
+}
+
+/* ── Exportação em lote por período ──────────────────────────────────────── */
+function _fatPeriodo(){
+  var de=(document.getElementById('fat-de')||{}).value||'', ate=(document.getElementById('fat-ate')||{}).value||'';
+  return {de:de, ate:ate};
+}
+function _fatNoPeriodo(f,p){
+  var e=String(f.emissao||'');
+  if(p.de && e<p.de) return false;
+  if(p.ate && e>p.ate) return false;
+  return true;
+}
+function _fatDoPeriodoOrdenadas(){
+  var p=_fatPeriodo();
+  return (_fatLista||[]).filter(function(f){ return _fatNoPeriodo(f,p); })
+    .sort(function(a,b){ return String(a.emissao).localeCompare(String(b.emissao)) || String(a.numero).localeCompare(String(b.numero)); });
+}
+function fatExportarPdfLote(){
+  var lista=_fatDoPeriodoOrdenadas(), p=_fatPeriodo();
+  if(!lista.length){ alert('Nenhuma fatura emitida no período escolhido.'); return; }
+  var jsPDF=window.jspdf.jsPDF;
+  var doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+  lista.forEach(function(f,i){ if(i>0) doc.addPage(); _fatDesenhar(doc,f); });
+  doc.save('Faturas_'+(p.de?_fatBr(p.de).replace(/\//g,'-'):'inicio')+'_a_'+(p.ate?_fatBr(p.ate).replace(/\//g,'-'):'hoje')+'_('+lista.length+').pdf');
+}
+function fatExportarPlanilha(){
+  var lista=_fatDoPeriodoOrdenadas(), p=_fatPeriodo();
+  if(!lista.length){ alert('Nenhuma fatura emitida no período escolhido.'); return; }
+  var q=function(v){ v=String(v==null?'':v).replace(/\r?\n/g,' '); return '"'+v.replace(/"/g,'""')+'"'; };
+  var cab=['Fatura','Emissão','Vencimento','Cliente','CNPJ/CPF','Cidade','UF','Orçamento','Pedido','Cond. Pagamento','Valor'];
+  var tot=0;
+  var rows=lista.map(function(f){
+    var c=f.cliente||{}; tot+=Number(f.total)||0;
+    return [f.numero,_fatBr(f.emissao),_fatBr(f.vencimento),c.razao,c.cnpj,c.cidade,c.uf,f.orcNum,f.pedido,f.cond,_fatMoeda(f.total)].map(q).join(';');
+  });
+  rows.push(['','','','','','','','','','TOTAL',_fatMoeda(tot)].map(q).join(';'));
+  var csv='﻿'+cab.map(q).join(';')+'\r\n'+rows.join('\r\n');
+  var blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='Faturas_'+(p.de?_fatBr(p.de).replace(/\//g,'-'):'inicio')+'_a_'+(p.ate?_fatBr(p.ate).replace(/\//g,'-'):'hoje')+'.csv';
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },500);
+}
+function _fatMesAtual(){
+  var d=new Date(), y=d.getFullYear(), m=d.getMonth();
+  var p=function(x){ return String(x).padStart(2,'0'); };
+  var ult=new Date(y,m+1,0).getDate();
+  return {de:y+'-'+p(m+1)+'-01', ate:y+'-'+p(m+1)+'-'+p(ult)};
+}
+var _fatPer=null;
+async function _fatExcluir(id){
+  await fbDb.runTransaction(async function(t){
+    var snap=await t.get(_fatRef());
+    var d=(snap.exists&&snap.data())||{};
+    var itens=d.itens||{};
+    delete itens[id];
+    t.set(_fatRef(), {itens:itens, seq:d.seq||{}});
+  });
+}
+
+/* ── Tela ────────────────────────────────────────────────────────────────── */
+function _fatGarantirModal(){
+  if(document.getElementById('fat-ov')) return;
+  var ov=document.createElement('div');
+  ov.className='ov'; ov.id='fat-ov';
+  ov.innerHTML='<div class="modal-box dash-modal" style="max-width:920px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px">'
+    +'<div><h2 style="margin-bottom:2px">🧾 Faturamento</h2><p class="sub" id="fat-sub" style="margin:0">Faturas de locação emitidas a partir dos orçamentos</p></div>'
+    +'<div style="display:flex;gap:7px">'
+    +'<button class="btn btn-r btn-sm" id="fat-btn-nova" onclick="fatNovaPorNumero()">➕ Nova Fatura</button>'
+    +'<button class="btn btn-o btn-sm" onclick="fatFechar()">✕</button></div></div>'
+    +'<div id="fat-corpo"></div></div>';
+  document.body.appendChild(ov);
+}
+function fatFechar(){
+  var ov=document.getElementById('fat-ov'); if(ov) ov.classList.remove('open');
+  if(typeof voltarDoModulo==='function' && _fatOrigem==='modulo') voltarDoModulo();
+}
+var _fatOrigem='modulo';
+
+async function fatAbrirModulo(){
+  if(typeof _moduloBloqueado==='function' && _moduloBloqueado('mod-fat')) return;
+  _fatGarantirModal(); _fatOrigem='modulo';
+  _abrirOv('fat-ov');
+  await _fatRenderLista();
+}
+
+// Botão do orçamento aberto: puxa os dados da tela (versão atual, mesmo sem salvar).
+async function fatAbrirDoOrcamento(){
+  if(!gv('f-num')){ alert('Abra ou salve um orçamento primeiro.'); return; }
+  _fatGarantirModal(); _fatOrigem='orcamento';
+  var _elLiq=document.getElementById('val-liq'), _elLiqSI=document.getElementById('val-liq-si');
+  var simp=(typeof finImposto!=='undefined' && finImposto==='simp');
+  var v1=parseFloat((_elLiq&&(_elLiq.value||_elLiq.placeholder))||0)||0;
+  var v2=parseFloat((_elLiqSI&&(_elLiqSI.value||_elLiqSI.placeholder))||0)||0;
+  var valor=simp?(v2||v1):(v1||v2);
+  var _dEu=Object.assign({}, getDadosCompletos(), {finParcelas:(typeof finParcelas!=='undefined'?finParcelas:[])});
+  var f=_fatDoOrcamento(getForm(), _dEu, valor);
+  f.driveId=(typeof driveIdAtual!=='undefined'&&driveIdAtual)||'';
+  document.getElementById('fat-ov').classList.add('open');
+  // Já existe fatura deste orçamento? Oferece reabrir em vez de duplicar.
+  try{ await _fatCarregar(); }catch(e){}
+  var ja=(_fatLista||[]).filter(function(x){ return x.orcNum===f.orcNum; });
+  if(ja.length && confirm('O orçamento '+f.orcNum+' já tem '+(ja.length===1?'a fatura '+ja[0].numero:ja.length+' faturas')+'.\n\nOK = abrir a última para editar/reimprimir\nCancelar = criar uma nova fatura')){
+    _fatAtual=JSON.parse(JSON.stringify(ja[0])); _fatRenderForm(); return;
+  }
+  f.numero=await _fatSugerirNumero(f.emissao);
+  _fatAtual=f; _fatRenderForm();
+}
+
+async function _fatRenderLista(filtro){
+  var c=document.getElementById('fat-corpo');
+  document.getElementById('fat-btn-nova').style.display='';
+  c.innerHTML='<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px">⏳ Carregando faturas…</div>';
+  try{ await _fatCarregar(); }catch(e){ c.innerHTML='<div style="padding:16px;color:#ef5350">⚠️ Não foi possível ler as faturas: '+eh(e.message)+'</div>'; return; }
+  var q=String(filtro||'').toLowerCase();
+  if(!_fatPer) _fatPer=_fatMesAtual();
+  var lista=(_fatLista||[]).filter(function(f){
+    if(!_fatNoPeriodo(f,_fatPer)) return false;
+    if(!q) return true;
+    return [f.numero,f.orcNum,f.cliente&&f.cliente.razao,f.cliente&&f.cliente.cnpj].join(' ').toLowerCase().indexOf(q)>=0;
+  });
+  var podeExcluir=usuarioAtual && ['adm','gerente','diretor'].indexOf(usuarioAtual.nivel)>=0;
+  var linhas=lista.map(function(f){
+    return '<tr style="border-bottom:1px solid var(--border)">'
+      +'<td style="padding:7px 8px;font-weight:800">'+eh(f.numero)+'</td>'
+      +'<td style="padding:7px 8px">'+_fatBr(f.emissao)+'</td>'
+      +'<td style="padding:7px 8px">'+eh((f.cliente&&f.cliente.razao)||'—')+'</td>'
+      +'<td style="padding:7px 8px">'+eh(f.orcNum||'—')+'</td>'
+      +'<td style="padding:7px 8px;text-align:right;font-weight:700">R$ '+_fatMoeda(f.total)+'</td>'
+      +'<td style="padding:7px 8px">'+_fatBr(f.vencimento)+'</td>'
+      +'<td style="padding:7px 8px;white-space:nowrap;text-align:right">'
+      +'<button class="btn btn-o btn-sm" onclick="fatEditar(\''+f.id+'\')">✏️ Abrir</button> '
+      +'<button class="btn btn-b btn-sm" onclick="fatPdfPorId(\''+f.id+'\')">📄 PDF</button>'
+      +(podeExcluir?' <button class="btn btn-o btn-sm" title="Excluir fatura" onclick="fatExcluirConfirmar(\''+f.id+'\')">🗑️</button>':'')
+      +'</td></tr>';
+  }).join('');
+  var totPer=lista.reduce(function(t,f){ return t+(Number(f.total)||0); },0);
+  var inpD='padding:6px 8px;background:var(--surface);border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px';
+  c.innerHTML='<div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:9px 11px;margin-bottom:10px">'
+    +'<div><label style="font-size:9px;color:var(--text-muted);text-transform:uppercase;font-weight:700;display:block;margin-bottom:2px">Emissão de</label><input type="date" id="fat-de" value="'+eh(_fatPer.de)+'" onchange="_fatPerMudou()" style="'+inpD+'"></div>'
+    +'<div><label style="font-size:9px;color:var(--text-muted);text-transform:uppercase;font-weight:700;display:block;margin-bottom:2px">até</label><input type="date" id="fat-ate" value="'+eh(_fatPer.ate)+'" onchange="_fatPerMudou()" style="'+inpD+'"></div>'
+    +'<button class="btn btn-o btn-sm" onclick="_fatPerAtalho(\'mes\')">Este mês</button>'
+    +'<button class="btn btn-o btn-sm" onclick="_fatPerAtalho(\'mesant\')">Mês passado</button>'
+    +'<button class="btn btn-o btn-sm" onclick="_fatPerAtalho(\'ano\')">Este ano</button>'
+    +'<span style="flex:1"></span>'
+    +'<button class="btn btn-r btn-sm" onclick="fatExportarPdfLote()" title="Todas as faturas do período num PDF só, uma por página">📄 Exportar PDFs em lote</button>'
+    +'<button class="btn btn-b btn-sm" onclick="fatExportarPlanilha()" title="Lista das faturas do período em planilha (abre no Excel)">📊 Exportar planilha</button>'
+    +'</div>'
+    +'<div style="font-size:11px;color:var(--text-muted);margin-bottom:6px">'+lista.length+' fatura(s) no período · total <b style="color:var(--text)">R$ '+_fatMoeda(totPer)+'</b>'+(q?' · filtro: "'+eh(filtro)+'"':'')+'</div>'
+    +'<div style="display:flex;gap:8px;margin-bottom:10px">'
+    +'<input id="fat-busca" placeholder="Buscar por nº da fatura, orçamento, cliente ou CNPJ" value="'+eh(filtro||'')+'" onkeydown="if(event.key===\'Enter\')_fatRenderLista(this.value)" style="flex:1;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px">'
+    +'<button class="btn btn-o btn-sm" onclick="_fatRenderLista(document.getElementById(\'fat-busca\').value)">🔍 Buscar</button></div>'
+    +'<div style="border:1px solid var(--border);border-radius:6px;overflow:auto;max-height:430px;background:var(--surface-3)">'
+    +'<table style="width:100%;border-collapse:collapse;font-size:12px;color:var(--text)"><thead><tr style="background:var(--surface-2);text-align:left">'
+    +'<th style="padding:7px 8px">Fatura</th><th style="padding:7px 8px">Emissão</th><th style="padding:7px 8px">Cliente</th><th style="padding:7px 8px">Orçamento</th><th style="padding:7px 8px;text-align:right">Valor</th><th style="padding:7px 8px">Vencimento</th><th></th></tr></thead>'
+    +'<tbody>'+(linhas||'<tr><td colspan="7" style="padding:18px;text-align:center;color:var(--text-muted)">Nenhuma fatura'+(q?' encontrada.':' emitida ainda. Clique em "➕ Nova Fatura" ou use o botão 🧾 Fatura dentro do orçamento.')+'</td></tr>')+'</tbody></table></div>';
+}
+
+// Nova fatura pelo nº do orçamento (sem precisar abrir o orçamento).
+async function fatNovaPorNumero(){
+  var num=prompt('Número do orçamento a faturar:');
+  if(!num) return;
+  num=String(num).trim();
+  var c=document.getElementById('fat-corpo');
+  c.innerHTML='<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px">⏳ Buscando o orçamento '+eh(num)+'…</div>';
+  try{
+    var r=await fetch(SCRIPT_URL+'?action=list&q=');
+    var d=await r.json();
+    var item=(d.lista||[]).filter(function(x){ return x.nome && x.nome.indexOf(num+' - ')===0; })[0];
+    if(!item){ alert('Orçamento '+num+' não encontrado.'); _fatRenderLista(); return; }
+    var o=(await fetchProgressivo([{id:item.id,nome:item.nome,modificado:item.modificado}],1,null,true)).filter(Boolean)[0];
+    if(!o){ alert('Não foi possível ler o orçamento '+num+'.'); _fatRenderLista(); return; }
+    var cs=o.dados&&o.dados.comercialStatus;
+    if(cs!=='ganha' && !confirm('O orçamento '+num+' não está em Venda Ganha. Faturar mesmo assim?')){ _fatRenderLista(); return; }
+    var f=_fatDoOrcamento(o.form, o.dados, _dashValOrcCalc(o));
+    f.driveId=o.driveId||item.id;
+    f.numero=await _fatSugerirNumero(f.emissao);
+    _fatAtual=f; _fatRenderForm();
+  }catch(e){ alert('Erro ao buscar o orçamento: '+e.message); _fatRenderLista(); }
+}
+
+function _fatPerMudou(){
+  _fatPer=_fatPeriodo();
+  _fatRenderLista((document.getElementById('fat-busca')||{}).value||'');
+}
+function _fatPerAtalho(t){
+  var d=new Date(), y=d.getFullYear(), m=d.getMonth(), p=function(x){ return String(x).padStart(2,'0'); };
+  if(t==='mes') _fatPer=_fatMesAtual();
+  else if(t==='mesant'){ var a=new Date(y,m-1,1), u=new Date(y,m,0); _fatPer={de:a.getFullYear()+'-'+p(a.getMonth()+1)+'-01', ate:u.getFullYear()+'-'+p(u.getMonth()+1)+'-'+p(u.getDate())}; }
+  else if(t==='ano') _fatPer={de:y+'-01-01', ate:y+'-12-31'};
+  _fatRenderLista((document.getElementById('fat-busca')||{}).value||'');
+}
+function fatEditar(id){
+  var f=(_fatLista||[]).filter(function(x){ return x.id===id; })[0];
+  if(!f) return;
+  _fatAtual=JSON.parse(JSON.stringify(f));
+  _fatRenderForm();
+}
+async function fatExcluirConfirmar(id){
+  var f=(_fatLista||[]).filter(function(x){ return x.id===id; })[0];
+  if(!f) return;
+  if(!confirm('Excluir a fatura '+f.numero+' ('+((f.cliente&&f.cliente.razao)||'')+')?\n\nIsso não pode ser desfeito.')) return;
+  try{ await _fatExcluir(id); }catch(e){ alert('Erro ao excluir: '+e.message); }
+  _fatRenderLista();
+}
+
+function _fatInput(id,val,ph,extra,estilo){
+  return '<input id="'+id+'" value="'+eh(val==null?'':val)+'" placeholder="'+eh(ph||'')+'" '+(extra||'')+' style="width:100%;padding:6px 8px;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:12px;'+(estilo||'')+'">';
+}
+function _fatCampo(rot,html,larg){
+  return '<div style="flex:'+(larg||1)+';min-width:120px"><label style="font-size:9px;color:var(--text-muted);text-transform:uppercase;font-weight:700;display:block;margin-bottom:2px">'+rot+'</label>'+html+'</div>';
+}
+function _fatRenderForm(){
+  var f=_fatAtual, c=document.getElementById('fat-corpo'), cl=f.cliente||{};
+  document.getElementById('fat-btn-nova').style.display='none';
+  var box='background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:10px';
+  var row='display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px';
+  var itens=f.linhas.map(function(l,i){
+    var fmt=function(v){ return (v===''||v==null||isNaN(_fatNum(v)))?'':_fatMoeda(_fatNum(v)); };
+    return '<tr>'
+      +'<td style="padding:3px;width:70px">'+_fatInput('fat-l'+i+'-q',l.qtd,'', 'oninput="_fatRecalc('+i+',\'q\')"','text-align:center')+'</td>'
+      +'<td style="padding:3px"><textarea id="fat-l'+i+'-d" rows="2" style="width:100%;padding:6px 8px;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:12px;font-family:inherit;resize:vertical">'+eh(l.desc||'')+'</textarea></td>'
+      +'<td style="padding:3px;width:115px">'+_fatInput('fat-l'+i+'-u',fmt(l.unit),'0,00','oninput="_fatRecalc('+i+',\'u\')" onblur="_fatFmtCampo(this)"','text-align:right')+'</td>'
+      +'<td style="padding:3px;width:115px">'+_fatInput('fat-l'+i+'-t',fmt(l.total),'0,00','oninput="_fatRecalc('+i+',\'t\')" onblur="_fatFmtCampo(this)"','text-align:right')+'</td>'
+      +'</tr>';
+  }).join('');
+  c.innerHTML=''
+    +'<div style="'+box+'"><div style="font-size:11px;font-weight:800;color:var(--text);margin-bottom:6px">👤 Cliente <span style="font-weight:400;color:var(--text-muted)">— puxado do orçamento '+eh(f.orcNum||'')+', pode editar</span></div>'
+    +'<div style="'+row+'">'+_fatCampo('Razão social',_fatInput('fat-razao',cl.razao),3)+_fatCampo('CNPJ / CPF',_fatInput('fat-cnpj',cl.cnpj),1)+'</div>'
+    +'<div style="'+row+'">'+_fatCampo('Endereço',_fatInput('fat-end',cl.end),3)+_fatCampo('Bairro',_fatInput('fat-bairro',cl.bairro),1)+'</div>'
+    +'<div style="'+row+';margin-bottom:0">'+_fatCampo('Cidade',_fatInput('fat-cidade',cl.cidade),2)+_fatCampo('UF',_fatInput('fat-uf',cl.uf,'','maxlength="2"'),0.4)+_fatCampo('CEP',_fatInput('fat-cep',cl.cep),1)+_fatCampo('Telefone',_fatInput('fat-tel',cl.tel),1.5)+'</div></div>'
+    +'<div style="'+box+'"><div style="font-size:11px;font-weight:800;color:var(--text);margin-bottom:6px">🧾 Fatura</div>'
+    +'<div style="'+row+'">'+_fatCampo('Fatura nº'+(f.id?'':' (automático)'),_fatInput('fat-num',f.numero,'','readonly title="Número automático em sequência. O ponto de partida fica em Admin > 🧾 Faturamento."','font-weight:800'),1)+_fatCampo('Data emissão',_fatInput('fat-emissao',f.emissao,'','type="date"'),1)+_fatCampo('Cond. pagamento',_fatInput('fat-cond',f.cond),1.5)+_fatCampo('Vencimento',_fatInput('fat-venc',f.vencimento,'','type="date"'),1)+'</div>'
+    +'<div style="'+row+';margin-bottom:0">'+_fatCampo('Orçamento nº',_fatInput('fat-orc',f.orcNum),1)+_fatCampo('Pedido nº',_fatInput('fat-pedido',f.pedido),1)+_fatCampo('Chave PIX (CNPJ)',_fatInput('fat-pix',f.pix),1.5)+_fatCampo('Valor',_fatInput('fat-valor','R$ '+_fatMoeda(f.total),'','readonly','font-weight:800'),1)+'</div></div>'
+    +'<div style="'+box+'"><div style="font-size:11px;font-weight:800;color:var(--text);margin-bottom:4px">📋 Serviços prestados <span style="font-weight:400;color:var(--text-muted)">— Valor Total da linha = Qtd × Unitário (pode digitar direto)</span></div>'
+    +'<table style="width:100%;border-collapse:collapse;font-size:11px;color:var(--text-muted)"><thead><tr><th style="text-align:center">QUANTIDADE</th><th style="text-align:left;padding-left:6px">DISCRIMINAÇÃO SERVIÇOS PRESTADOS</th><th style="text-align:left;padding-left:6px">VALOR UNITÁRIO</th><th style="text-align:left;padding-left:6px">VALOR TOTAL</th></tr></thead><tbody>'+itens+'</tbody></table>'
+    +'<div style="text-align:right;font-size:14px;font-weight:900;color:var(--R);margin-top:6px">Valor Total: <span id="fat-total-lbl">R$ '+_fatMoeda(f.total)+'</span></div></div>'
+    +'<div style="'+box+'">'+_fatCampo('Observação (sai no rodapé da fatura)','<textarea id="fat-obs" rows="2" style="width:100%;font-family:inherit;padding:6px 8px;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:12px">'+eh(f.obs||'')+'</textarea>',1)+'</div>'
+    +'<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">'
+    +'<button class="btn btn-o" onclick="_fatRenderLista()">← Lista de faturas</button>'
+    +'<button class="btn btn-o" onclick="fatSalvar(false)">💾 Salvar</button>'
+    +'<button class="btn btn-r" onclick="fatSalvar(true)">📄 Salvar e gerar PDF</button></div>'
+    +'<div id="fat-status" style="font-size:11px;color:var(--text-muted);text-align:right;margin-top:6px">'+(f.id?('Gravada'+(f.atualizadoPor?' · última alteração por '+eh(f.atualizadoPor):'')):'Ainda não gravada')+'</div>';
+}
+function _fatFmtCampo(el){ var n=_fatNum(el.value); if(!isNaN(n)) el.value=_fatMoeda(n); }
+function _fatRecalc(i,campo){
+  if(campo!=='t'){
+    var q=_fatNum(document.getElementById('fat-l'+i+'-q').value);
+    var u=_fatNum(document.getElementById('fat-l'+i+'-u').value);
+    if(!isNaN(q) && !isNaN(u)) document.getElementById('fat-l'+i+'-t').value=_fatMoeda(q*u);
+  }
+  var tot=0;
+  for(var k=0;k<FAT_LINHAS;k++){ var t=_fatNum(document.getElementById('fat-l'+k+'-t').value); if(!isNaN(t)) tot+=t; }
+  document.getElementById('fat-total-lbl').textContent='R$ '+_fatMoeda(tot);
+  document.getElementById('fat-valor').value='R$ '+_fatMoeda(tot);
+}
+function _fatLerForm(){
+  var f=_fatAtual, v=function(id){ var e=document.getElementById(id); return e?e.value:''; };
+  f.cliente={razao:v('fat-razao').trim(), cnpj:v('fat-cnpj').trim(), end:v('fat-end').trim(), bairro:v('fat-bairro').trim(),
+             cidade:v('fat-cidade').trim(), uf:v('fat-uf').trim().toUpperCase(), cep:v('fat-cep').trim(), tel:v('fat-tel').trim()};
+  f.numero=v('fat-num').trim(); f.emissao=v('fat-emissao'); f.cond=v('fat-cond').trim(); f.vencimento=v('fat-venc');
+  f.orcNum=v('fat-orc').trim(); f.pedido=v('fat-pedido').trim(); f.pix=v('fat-pix').trim(); f.obs=v('fat-obs');
+  var tot=0;
+  f.linhas=[];
+  for(var i=0;i<FAT_LINHAS;i++){
+    var u=_fatNum(v('fat-l'+i+'-u')), t=_fatNum(v('fat-l'+i+'-t'));
+    if(!isNaN(t)) tot+=t;
+    f.linhas.push({qtd:v('fat-l'+i+'-q').trim(), desc:v('fat-l'+i+'-d'), unit:isNaN(u)?'':u, total:isNaN(t)?'':t});
+  }
+  f.total=Math.round(tot*100)/100;
+  return f;
+}
+async function fatSalvar(gerarPdf){
+  var f=_fatLerForm();
+  if(!f.cliente.razao){ alert('Informe a razão social do cliente.'); return; }
+  if(!(f.total>0) && !confirm('A fatura está com valor total zero. Salvar mesmo assim?')) return;
+  var st=document.getElementById('fat-status'); if(st) st.textContent='⏳ Gravando…';
+  try{
+    var r=await _fatGravar(f);
+    if(!r.ok){ if(st) st.textContent='⚠️ '+r.erro; alert('⚠️ '+r.erro); return; }
+    var _en=document.getElementById('fat-num'); if(_en) _en.value=f.numero;
+    if(st) st.textContent='✅ Fatura '+f.numero+' gravada.';
+  }catch(e){
+    if(st) st.textContent='⚠️ Erro ao gravar: '+e.message;
+    alert('⚠️ Não foi possível gravar a fatura: '+e.message+(gerarPdf?'\n\nO PDF será gerado mesmo assim.':''));
+    if(!gerarPdf) return;
+  }
+  if(gerarPdf) fatGerarPdf(f);
+}
+function fatPdfPorId(id){
+  var f=(_fatLista||[]).filter(function(x){ return x.id===id; })[0];
+  if(f) fatGerarPdf(f);
+}
+
+/* ── PDF no layout do modelo ─────────────────────────────────────────────── */
+function fatGerarPdf(f){
+  var jsPDF=window.jspdf.jsPDF;
+  var doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+  _fatDesenhar(doc,f);
+  var nomeCli=String((f.cliente&&f.cliente.razao)||'cliente').replace(/[^a-zA-Z0-9À-ÿ\s]/g,'').trim().replace(/\s+/g,'_').slice(0,40);
+  doc.save('Fatura_'+String(f.numero||'').replace(/\//g,'-')+'_'+nomeCli+'.pdf');
+}
+// Desenha UMA fatura na página atual do doc (usado no PDF avulso e no lote).
+function _fatDesenhar(doc,f){
+  var X0=15, X1=195, W=X1-X0, cl=f.cliente||{};
+  var font=function(st,sz){ doc.setFont('helvetica',st); doc.setFontSize(sz); };
+  var rs=function(v){ return (v===''||v==null||isNaN(_fatNum(v)))?'':_fatMoeda(_fatNum(v)); };
+  doc.setTextColor(0,0,0); doc.setDrawColor(0,0,0);
+
+  // Cabeçalho
+  try{ doc.addImage(FAT_LOGO_PNG,'PNG',X0+2,9,30,24.7); }catch(e){}
+  font('normal',9.5);
+  ['CRAZY COMERCIO E LOCACAO DE EQUIPAMENTOS LTDA','Endereço: OSVALDO CRUZ, 36 - NITEROI - Canoas - RS - CEP: 92110-470','Fone: (51) 3428-5053','CNPJ: 10.909.827/0001-76 | IE: 0240563999','Email: comercial@crazysom.com.br']
+    .forEach(function(t,i){ doc.text(t,50,13+i*4.6); });
+
+  // Cliente
+  var y=38; doc.setLineWidth(0.4); doc.rect(X0,y,W,21);
+  font('normal',9);
+  var esq=[['Razão social:',cl.razao],['CNPJ:',cl.cnpj],['Endereço:',cl.end],['Cidade:',cl.cidade]];
+  var dir=[['CEP:',cl.cep],['Bairro:',cl.bairro],['UF:',cl.uf],['Telefone:',cl.tel]];
+  esq.forEach(function(p,i){ var yy=y+4.3+i*4.9; doc.text(p[0],X0+1,yy); doc.text(doc.splitTextToSize(String(p[1]||''),95)[0]||'',50,yy); });
+  dir.forEach(function(p,i){ var yy=y+4.3+i*4.9; doc.text(p[0],150,yy,{align:'right'}); doc.text(doc.splitTextToSize(String(p[1]||''),44)[0]||'',151,yy); });
+
+  // Dados da fatura
+  y=63; doc.rect(X0,y,W,18);
+  var linF=[['Fatura nº:',f.numero,'Cond. Pagamento:',f.cond],['Data emissão:',_fatBr(f.emissao),'Vencimento:',_fatBr(f.vencimento)],['Orçamento nº:',f.orcNum,'Pedido nº:',f.pedido]];
+  linF.forEach(function(p,i){ var yy=y+4.2+i*4.3;
+    doc.text(p[0],48,yy,{align:'right'}); doc.text(String(p[1]||''),82,yy,{align:'center'});
+    doc.text(p[2],132,yy,{align:'right'}); doc.text(String(p[3]||''),160,yy,{align:'center'}); });
+  var y4=y+4.2+3*4.3;
+  doc.text('Valor :',48,y4,{align:'right'}); doc.text('R$',50,y4); doc.text(_fatMoeda(f.total),82,y4,{align:'center'});
+  doc.text('Chave PIX (CNPJ): '+(f.pix||''),132,y4,{align:'center'});
+
+  // Tabela de serviços
+  var cx=[X0,45,128,155,X1];
+  y=86; var hh=5;
+  doc.rect(X0,y,W,hh);
+  [1,2,3].forEach(function(k){ doc.line(cx[k],y,cx[k],y+hh); });
+  font('normal',9);
+  ['Quantidade','Discriminação serviços prestados','Valor Unitário','Valor Total'].forEach(function(t,k){ doc.text(t,(cx[k]+cx[k+1])/2,y+3.6,{align:'center'}); });
+  y+=hh+0.8;
+  var alturas=[32,18,24,17,17];
+  (f.linhas||[]).slice(0,FAT_LINHAS).forEach(function(l,i){
+    var h=alturas[i]||17;
+    doc.rect(X0,y,W,h);
+    [1,2,3].forEach(function(k){ doc.line(cx[k],y,cx[k],y+h); });
+    var meio=y+h/2;
+    font('normal',9);
+    if(l.qtd) doc.text(String(l.qtd),(cx[0]+cx[1])/2,meio+1.2,{align:'center'});
+    if(l.desc){
+      var ls=doc.splitTextToSize(String(l.desc),cx[2]-cx[1]-3).slice(0,Math.floor((h-2)/4.2));
+      var y0=meio-((ls.length-1)*4.2)/2+1.2;
+      ls.forEach(function(t,j){ doc.text(t,cx[1]+1.5,y0+j*4.2); });
+    }
+    var u=rs(l.unit), t=rs(l.total);
+    if(u){ doc.text('R$',cx[2]+1.5,meio+1.2); doc.text(u,cx[3]-1.5,meio+1.2,{align:'right'}); }
+    if(t){ doc.text('R$',cx[3]+1.5,meio+1.2); doc.text(t,cx[4]-1.5,meio+1.2,{align:'right'}); }
+    y+=h;
+  });
+
+  // Total
+  doc.setLineWidth(0.6); doc.rect(cx[2],y+1.5,cx[4]-cx[2],8); doc.line(cx[3],y+1.5,cx[3],y+9.5); doc.setLineWidth(0.4);
+  font('bold',11); doc.text('Valor Total',(cx[2]+cx[3])/2,y+7,{align:'center'});
+  font('bold',10); doc.text('R$',cx[3]+1.5,y+7); doc.text(_fatMoeda(f.total),cx[4]-1.5,y+7,{align:'right'});
+
+  // OBS
+  if(f.obs){ font('normal',8.5); doc.splitTextToSize(String(f.obs),108).forEach(function(t,j){ doc.text(t,X0,y+6+j*4); }); }
+
+  // Recebido por
+  var ya=y+30; doc.setLineWidth(0.5); doc.line(50,ya,160,ya);
+  font('bold',9.5); doc.text('RECEBIDO POR',105,ya+5,{align:'center'});
 }
 
 function confirmarGerarContrato(){
