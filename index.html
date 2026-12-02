@@ -901,8 +901,8 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
     <!-- Orçamento em aberto -->
     <div id="home-orc-atual-wrap"></div>
 
-    <!-- ORÇAMENTOS -->
-    <div class="home-section-title">📄 Orçamentos</div>
+    <!-- BACK OFFICE (antes "Orçamentos") -->
+    <div class="home-section-title">🗂️ Back Office</div>
     <div class="home-grid">
 
       <div class="home-card primary" id="home-btn-novo" onclick="homeNovoOrcamento()">
@@ -928,6 +928,18 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
         <div class="home-card-ico">📐</div>
         <div class="home-card-title">Dashboard Elaboração</div>
         <div class="home-card-desc">Pipeline com tempo de elaboração até o fechamento do orçamento</div>
+      </div>
+
+      <div class="home-card blue" id="home-btn-os" onclick="abrirModuloOS(false);fecharHome()">
+        <div class="home-card-ico">📋</div>
+        <div class="home-card-title">OS Equipe</div>
+        <div class="home-card-desc">Ordens de serviço da equipe de montagem — equipamentos e serviços, sem valores. Impressão individual ou em lote</div>
+      </div>
+
+      <div class="home-card red" style="display:none" id="home-btn-os-gestao" onclick="abrirModuloOS(true);fecharHome()">
+        <div class="home-card-ico">🚚</div>
+        <div class="home-card-title">OS Gestão</div>
+        <div class="home-card-desc">OS da equipe + a logística completa do evento (montagem, desmontagem, carregadores, alimentação, frete) com quantidades e valores</div>
       </div>
 
     </div>
@@ -1078,12 +1090,6 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
         <div class="home-card-ico">📊</div>
         <div class="home-card-title">Relatórios</div>
         <div class="home-card-desc">Relatórios de vendas, perdas, OS e comissões</div>
-      </div>
-
-      <div class="home-card" style="border-color:#37474f;background:var(--surface-3)" id="home-btn-os" onclick="abrirModuloOS();fecharHome()">
-        <div class="home-card-ico">🗂️</div>
-        <div class="home-card-title">Ordens de Serviço</div>
-        <div class="home-card-desc">Gestão e impressão de ordens de serviço</div>
       </div>
 
       <div class="home-card" style="border-color:var(--border-strong);background:var(--surface-2)" id="home-btn-adm" style="display:none" onclick="abrirAdm();fecharHome()">
@@ -3113,7 +3119,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
   <div class="modal-box dash-modal" style="max-width:860px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
       <div>
-        <h2 style="margin-bottom:2px">📋 Ordens de Serviço</h2>
+        <h2 style="margin-bottom:2px" id="os-mod-titulo">📋 OS Equipe</h2>
         <p class="sub" id="os-mod-sub" style="margin:0">Filtre por período, evento e consultor · marque as OS e imprima ou envie em lote</p>
       </div>
       <div style="display:flex;gap:7px;align-items:center">
@@ -12757,6 +12763,12 @@ function _renderizarHome(){
     else                      liberado = tudo || dashTemAcesso(m.id);
     _homeShow(m.card, liberado);
   });
+  // OS Gestão: só aparece para quem pode (gestão de logística) e tem acesso
+  // ao módulo de OS. Para os demais o card nem é desenhado.
+  try{
+    var _cGes=document.getElementById('home-btn-os-gestao');
+    if(_cGes) _cGes.style.display=(osGestaoPermitida() && (tudo || dashTemAcesso('mod-os')))?'':'none';
+  }catch(e){}
   atualizarBadgeTarefas();
   // (home-btn-clonar removido — clonar está apenas na tela do orçamento)
 }
@@ -32780,7 +32792,7 @@ var DASH_MODULOS = [
   {id:'mod-escala',     card:'home-btn-escala',     label:'🚚 Logística (escala do dia)', grupo:'Operacional'},
   {id:'mod-led',        card:'home-btn-led',        label:'🟥 Disponibilidade de LED',     grupo:'Operacional'},
   {id:'mod-estoque-eq', card:'home-btn-estoque-eq', label:'📦 Disponibilidade de Equipamento', grupo:'Operacional'},
-  {id:'mod-os',         card:'home-btn-os',         label:'🗂️ Ordens de Serviço',        grupo:'Operacional'},
+  {id:'mod-os',         card:'home-btn-os',         label:'📋 OS Equipe / OS Gestão',    grupo:'Operacional'},
   // ── Cadastros ──
   {id:'mod-clientes',   card:'home-btn-clientes',   label:'👥 Cadastro de Clientes',      grupo:'Cadastros'},
   {id:'mod-eventos',    card:'home-btn-eventos',    label:'🎪 Cadastro de Eventos',       grupo:'Cadastros'},
@@ -37454,8 +37466,18 @@ async function dashDrillAbrirOrc(driveId, nome){
 var _osModDados = [];
 var _osModFiltrados = [];
 
-async function abrirModuloOS(){
+// Módulo de OS em dois modos: OS Equipe (padrão) e OS Gestão — a mesma lista
+// e os mesmos filtros; muda só o documento impresso.
+var _osModGestao=false;
+async function abrirModuloOS(gestao){
   if(_moduloBloqueado('mod-os')) return;
+  if(gestao===true && !osGestaoPermitida()){
+    alert('🔒 A OS Gestão é só para a gestão de logística.\n\nPeça ao administrador para liberar em Admin > Permissões por Cargo.');
+    return;
+  }
+  _osModGestao=(gestao===true);
+  var _t=document.getElementById('os-mod-titulo');
+  if(_t) _t.textContent=_osModGestao?'🚚 OS Gestão':'📋 OS Equipe';
   _abrirOv('os-mod-ov');
   // Preencher semana atual como padrão
   osModAtalho('semana');
@@ -37920,6 +37942,7 @@ function osModImprimirTodos(){
 }
 
 function osModGerarOS(lista, janela){
+  var _gesLote=_osModGestao && osGestaoPermitida();
   // ── Validação: verificar campos obrigatórios em cada orçamento da lista ──
   var CAMPOS_OBR_OS=[
     {id:'f-cliente', label:'Nome do cliente'},
@@ -38053,7 +38076,8 @@ function osModGerarOS(lista, janela){
 
     return '<div class="page" style="'+pageBreak+'">'
       +'<div class="hdr"><div><h1>CRAZY SOM</h1><p style="font-size:11px;color:var(--text-muted);margin-top:2px">Audiovisual e Estrutura | (51) 3428-5053 | CNPJ: 10.909.827/0001-76</p></div>'
-      +'<div class="hr"><div class="os">ORDEM DE SERVIÇO</div><div style="font-size:11px;font-weight:900;letter-spacing:1px;color:#111">EQUIPE</div><div class="osn">'+num+'</div><div class="osd">Emissão: '+dataorc+'</div></div></div>'
+      +(_gesLote?'<div style="background:#fdecea;border:1px solid #c0001a;border-left:5px solid #c0001a;color:#7f0000;font-size:11px;padding:7px 11px;border-radius:4px;margin-bottom:10px;-webkit-print-color-adjust:exact;print-color-adjust:exact"><b>🔒 DOCUMENTO INTERNO — GESTÃO DE LOGÍSTICA.</b> Traz valores e custos. Para a equipe de montagem, use a <b>OS Equipe</b>.</div>':'')
+      +'<div class="hr"><div class="os">ORDEM DE SERVIÇO</div><div style="font-size:11px;font-weight:900;letter-spacing:1px;'+(_gesLote?'color:#fff;background:#c0001a;padding:1px 6px;border-radius:3px;display:inline-block;-webkit-print-color-adjust:exact;print-color-adjust:exact':'color:#111')+'">'+(_gesLote?'GESTÃO':'EQUIPE')+'</div><div class="osn">'+num+'</div><div class="osd">Emissão: '+dataorc+'</div></div></div>'
       +'<div class="info"><table>'
       +'<tr><td class="lbl">Cliente:</td><td><b>'+eh(f['f-cliente']||'—')+'</b></td><td class="lbl">Consultor:</td><td>'+eh(f['f-cons']||'—')+'</td></tr>'
       +(f['f-nome-evento']?'<tr><td class="lbl">Evento:</td><td colspan="3" style="font-size:13px;font-weight:900;color:#c0001a">'+eh(f['f-nome-evento'])+'</td></tr>':'')
@@ -38064,6 +38088,7 @@ function osModGerarOS(lista, janela){
       +(f['f-resp']?'<tr><td class="lbl">Resp. no Local:</td><td colspan="3"><b>'+eh(f['f-resp'])+'</b></td></tr>':'')
       +'</table></div>'
       +'<table class="eq"><thead><tr><th style="width:48px">QTD</th><th>EQUIPAMENTO / SERVIÇO</th><th style="width:30px;text-align:center">✓</th></tr></thead><tbody>'+corpoOS+'</tbody></table>'
+      +(_gesLote?_osBlocoGestaoLogistica(st):'')
       +'<div class="xt">📝 MATERIAIS EXTRAS</div><div class="xh">Cabos, adaptadores, consumíveis e demais itens:</div>'
       +'<table class="ext"><thead><tr><th style="width:48px">QTD</th><th>DESCRIÇÃO</th><th style="width:30px;text-align:center">✓</th></tr></thead><tbody>'+extras+'</tbody></table>'
       +obsOS
@@ -38097,6 +38122,7 @@ function osModGerarOS(lista, janela){
     +'.chk{width:30px;padding:3px 7px;border:1px solid #e0e0e0;text-align:center;font-size:13px}'
     +'.xt{font-size:12px;font-weight:bold;color:#c0001a;border-bottom:2px solid #c0001a;padding-bottom:3px;margin:16px 0 4px;text-transform:uppercase}'
     +'.xh{font-size:11px;color:#888;margin-bottom:5px}'
+    +'.selo-adit{background:#3949ab;color:#fff;font-size:9px;font-weight:900;letter-spacing:.4px;padding:1px 5px;border-radius:3px;margin-right:3px;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
     +'table.ext{width:100%;border-collapse:collapse}'
     +'table.ext th{background:#555;color:#fff;padding:4px 7px;font-size:11px;text-transform:uppercase;text-align:left;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
     +'.obs-os{background:#fff8e1;border:2px solid #ff6f00;border-radius:5px;padding:9px 13px;margin:12px 0 0;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
@@ -38113,7 +38139,7 @@ function osModGerarOS(lista, janela){
     +'}'
     +'</style></head><body>'
     +'<div class="bar">'
-    +'<span>📋 Ordens de Serviço – Crazy Som ('+totalOS+' OS)</span>'
+    +'<span>'+(_gesLote?'🚚 OS Gestão':'📋 OS Equipe')+' – Crazy Som ('+totalOS+' OS)</span>'
     +'<button class="br" onclick="window.print()">🖨️ Imprimir Tudo</button>'
     +'<button class="bd" onclick="window.close()">✕ Fechar</button>'
     +'</div>'
