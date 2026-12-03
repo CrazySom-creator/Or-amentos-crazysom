@@ -8428,6 +8428,8 @@ async function doLogin(){
 // em outro dispositivo?" seria só um susto desnecessário.
 async function _entrarNoSistema(email, perfil, opts){
   opts=opts||{};
+  _saindoDoSistema=false;
+  try{ _sessaoVigiar(); }catch(eSv){}
   var u={id:email,nome:perfil.nome||email,nivel:perfil.nivel||'consultor',cargo:perfil.cargo||'',comissaoPercentual:perfil.comissaoPercentual||0,emailComercial:perfil.emailComercial||''};
   if(!opts.semChecarSessao) try{
     var _sR=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'lock',lockAction:'session-check',usuarioId:u.id,usuarioNome:u.nome,deviceId:_getDeviceId(),ttl:35*60*1000})});
@@ -8567,6 +8569,8 @@ async function logout(forcado){
       })});
     }catch(e4){}
   }
+  _saindoDoSistema=true;
+  try{ _sessaoPerdidaFechar(); }catch(eSp){}
   try{await fbAuth.signOut();}catch(e7){}
   usuarioAtual=null;aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';snapshotAnterior=null;snapshotAprovado=null;finParcelas=[];finObs='';finImposto='cimp';finNumVenda='';descDiscriminarPDF=true;(function(){var _e=document.getElementById('chk-desc-discriminar');if(_e)_e.checked=true;})();arredDiscriminarPDF=false;(function(){var _e=document.getElementById('chk-arred-discriminar');if(_e)_e.checked=false;})();comExtAtiva=true;comExtPct=0;aditivoDe=null;(function(){try{renderComissaoExterna();renderAditivoInfo();}catch(e){}})();driveIdAtual=null;driveNumAtual=null;
   _atualizarBtnClonar();
@@ -11433,6 +11437,7 @@ function idleResetTimer(){
   var agora=Date.now();
   if(agora-_idleUltimoReset < 3000) return;
   _idleUltimoReset=agora;
+  _idleMarcarAtividadeGlobal();   // vale para todas as abas (ver _sessaoPerdida)
   _idleLimparTimers();
   _idleFecharAviso();
   _idleAvisoTimer=setTimeout(idleMostrarAviso, IDLE_LIMIT_MS-IDLE_AVISO_MS);
@@ -11465,6 +11470,14 @@ function _idleFecharAviso(){
 
 function idleMostrarAviso(){
   if(!usuarioAtual) return;
+  // Outra aba deste navegador está em uso: não avisa nem desloga esta.
+  var _rest=_idleRestanteGlobal();
+  if(_rest>IDLE_AVISO_MS+2000){
+    _idleLimparTimers();
+    _idleAvisoTimer=setTimeout(idleMostrarAviso, _rest-IDLE_AVISO_MS);
+    _idleTimer=setTimeout(function(){ logoutPorInatividade(); }, _rest);
+    return;
+  }
   _idleFecharAviso();
   var restante=Math.round(IDLE_AVISO_MS/1000);
   var ov=document.createElement('div');
@@ -11493,6 +11506,14 @@ function idleMostrarAviso(){
 }
 
 async function logoutPorInatividade(){
+  // Conferência final: se alguma aba teve uso no meio-tempo, não desloga.
+  var _rest=_idleRestanteGlobal();
+  if(usuarioAtual && _rest>5000){
+    _idleLimparTimers(); _idleFecharAviso();
+    _idleAvisoTimer=setTimeout(idleMostrarAviso, Math.max(1000,_rest-IDLE_AVISO_MS));
+    _idleTimer=setTimeout(function(){ logoutPorInatividade(); }, _rest);
+    return;
+  }
   idleDesativar();
   _naoSalvo=false;           // não bloquear com o confirm de "não salvo" no logout automático
   try{ await logout(true); }catch(e){ try{ await logout(); }catch(e2){} }
@@ -11503,6 +11524,127 @@ async function logoutPorInatividade(){
       if(msg){ msg.textContent='🔒 Sessão encerrada por inatividade. Faça login novamente.'; }
     }
   }catch(e3){}
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════════
+   QUEDA DE SESSÃO EM OUTRA ABA
+   ──────────────────────────────────────────────────────────────────────────
+   Relato: o consultor Luiz Fonseca tentou salvar e o banco recusou tudo; o
+   diagnóstico mostrou "Sem sessão ativa no Firebase".
+
+   Causa: o login do Firebase é UM SÓ para todas as abas do navegador. O
+   logout por inatividade (15 min) era contado por aba — uma aba esquecida
+   aberta deslogava sozinha e derrubava o login da aba em que a pessoa
+   estava trabalhando, que continuava mostrando o nome dela mas sem sessão.
+   Sair do sistema numa aba tinha o mesmo efeito.
+
+   Duas proteções:
+   1. A inatividade agora vale para o navegador inteiro: qualquer aba em uso
+      mantém as outras conectadas (marca em localStorage + evento storage).
+   2. Se a sessão cair mesmo assim (logout em outra aba, senha trocada pelo
+      admin, token revogado), a tela avisa na hora e pede só a senha para
+      reconectar — sem sair, sem perder o orçamento aberto. Antes disso o que
+      está em elaboração vai para a cópia local de segurança.
+   ══════════════════════════════════════════════════════════════════════════ */
+var _saindoDoSistema=false;
+var _sessaoPerdidaAberta=false;
+var _IDLE_CHAVE='crazySomUltimaAtividade';
+
+function _idleMarcarAtividadeGlobal(){
+  try{ localStorage.setItem(_IDLE_CHAVE, String(Date.now())); }catch(e){}
+}
+function _idleUltimaAtividadeGlobal(){
+  try{ return parseInt(localStorage.getItem(_IDLE_CHAVE)||'0',10)||0; }catch(e){ return 0; }
+}
+// Outra aba registrou uso: reprograma os timers desta SEM gravar de novo a
+// marca (gravar aqui faria as abas ficarem se acordando em ciclo).
+function _idleReprogramarSemGravar(){
+  if(!usuarioAtual) return;
+  _idleLimparTimers();
+  _idleFecharAviso();
+  _idleAvisoTimer=setTimeout(idleMostrarAviso, IDLE_LIMIT_MS-IDLE_AVISO_MS);
+  _idleTimer=setTimeout(function(){ logoutPorInatividade(); }, IDLE_LIMIT_MS);
+}
+// Quanto falta para o navegador inteiro completar o limite de inatividade.
+function _idleRestanteGlobal(){
+  var ult=_idleUltimaAtividadeGlobal();
+  if(!ult) return 0;
+  return IDLE_LIMIT_MS-(Date.now()-ult);
+}
+window.addEventListener('storage', function(ev){
+  if(ev.key===_IDLE_CHAVE && usuarioAtual) _idleReprogramarSemGravar();
+});
+
+function _sessaoPerdida(motivo){
+  if(_sessaoPerdidaAberta || _saindoDoSistema || !usuarioAtual) return;
+  _sessaoPerdidaAberta=true;
+  try{ if(_naoSalvo) _rascunhoGravar(); }catch(e){}
+  try{ idleDesativar(); }catch(e){}
+  var email=usuarioAtual.id||'';
+  var ov=document.createElement('div');
+  ov.id='sessao-perdida-ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px';
+  var txt=motivo==='outro'
+    ? 'Outro usuário entrou no sistema neste navegador, em outra aba. Para continuar como <b>'+eh(usuarioAtual.nome)+'</b>, digite a sua senha.'
+    : 'A conexão com o servidor caiu — normalmente porque o sistema foi <b>fechado ou deslogado em outra aba</b> deste navegador. Digite sua senha para continuar exatamente de onde parou.';
+  ov.innerHTML='<form id="sessao-perdida-form" style="background:var(--surface-2);border:1px solid var(--R);border-radius:10px;max-width:400px;width:100%;padding:24px 22px;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.6)">'
+    +'<div style="font-size:32px;margin-bottom:4px">🔌</div>'
+    +'<h2 style="color:var(--text);font-size:17px;margin:0 0 8px">Reconecte para continuar</h2>'
+    +'<p style="color:var(--text-faint);font-size:12.5px;line-height:1.5;margin:0 0 6px">'+txt+'</p>'
+    +'<p style="color:#2e7d32;font-size:11.5px;font-weight:700;margin:0 0 12px">✅ Nada do que está na tela é perdido.</p>'
+    +'<input type="email" autocomplete="username" value="'+eh(email)+'" readonly style="width:100%;padding:9px 10px;margin-bottom:7px;background:var(--surface);border:1px solid var(--border);border-radius:5px;color:var(--text-muted);font-size:13px;box-sizing:border-box">'
+    +'<input type="password" id="sessao-perdida-senha" autocomplete="current-password" placeholder="Sua senha" style="width:100%;padding:9px 10px;margin-bottom:8px;background:var(--surface);border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:13px;box-sizing:border-box">'
+    +'<div id="sessao-perdida-err" style="font-size:11.5px;color:#ef5350;min-height:16px;margin-bottom:6px"></div>'
+    +'<button type="submit" id="sessao-perdida-btn" style="background:var(--R);color:#fff;border:none;border-radius:6px;padding:11px 22px;font-size:13px;font-weight:800;cursor:pointer;width:100%">🔄 Reconectar</button>'
+    +'<button type="button" id="sessao-perdida-sair" style="background:none;border:none;color:var(--text-muted);font-size:11.5px;margin-top:10px;cursor:pointer;text-decoration:underline">Sair do sistema</button>'
+    +'</form>';
+  document.body.appendChild(ov);
+  setTimeout(function(){ var s=document.getElementById('sessao-perdida-senha'); if(s) s.focus(); },50);
+  document.getElementById('sessao-perdida-form').addEventListener('submit', async function(e){
+    e.preventDefault();
+    var pwd=(document.getElementById('sessao-perdida-senha')||{}).value||'';
+    var err=document.getElementById('sessao-perdida-err');
+    if(!pwd){ err.textContent='⚠️ Digite sua senha.'; return; }
+    var btn=document.getElementById('sessao-perdida-btn');
+    btn.disabled=true; btn.textContent='⏳ Reconectando…'; err.textContent='';
+    try{
+      await fbAuth.signInWithEmailAndPassword(email, pwd);
+      _sessaoPerdidaFechar();
+      try{ idleAtivar(); }catch(e2){}
+      _idleMarcarAtividadeGlobal();
+      _toastMostrar(_naoSalvo?'✅ Reconectado. Agora é só salvar o orçamento.':'✅ Reconectado — pode continuar.','ok');
+    }catch(eA){
+      var msgs={'auth/wrong-password':'❌ Senha incorreta.','auth/invalid-credential':'❌ Senha incorreta.',
+        'auth/too-many-requests':'⛔ Muitas tentativas. Aguarde alguns minutos.','auth/user-disabled':'⛔ Usuário desativado. Fale com o administrador.',
+        'auth/network-request-failed':'📡 Sem internet. Verifique a conexão e tente de novo.'};
+      err.textContent=msgs[eA.code]||('❌ '+(eA.message||eA));
+      btn.disabled=false; btn.textContent='🔄 Reconectar';
+    }
+  });
+  document.getElementById('sessao-perdida-sair').addEventListener('click', async function(){
+    _sessaoPerdidaFechar();
+    try{ await logout(true); }catch(e){}
+  });
+}
+function _sessaoPerdidaFechar(){
+  var ov=document.getElementById('sessao-perdida-ov'); if(ov) ov.remove();
+  _sessaoPerdidaAberta=false;
+}
+// Vigia o login do Firebase o tempo todo.
+function _sessaoVigiar(){
+  if(!fbAuth || _sessaoVigiar._ok) return;
+  _sessaoVigiar._ok=true;
+  try{
+    fbAuth.onAuthStateChanged(function(user){
+      if(!usuarioAtual || _saindoDoSistema) return;
+      if(!user){ _sessaoPerdida('caiu'); return; }
+      var em=String(user.email||'').toLowerCase();
+      if(em && em!==String(usuarioAtual.id||'').toLowerCase()){ _sessaoPerdida('outro'); return; }
+      // Voltou o login certo (ex.: reconectou em outra aba): fecha o aviso.
+      if(_sessaoPerdidaAberta){ _sessaoPerdidaFechar(); try{ idleAtivar(); }catch(e){} _toastMostrar('✅ Conexão restabelecida.','ok'); }
+    });
+  }catch(e){ console.warn('[sessão]', e&&e.message); }
 }
 
 function lockPararHeartbeat(){
