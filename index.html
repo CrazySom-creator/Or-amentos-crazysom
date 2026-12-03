@@ -5233,8 +5233,68 @@ function marcarAlterado(){
   // gravação automática no servidor (ver o bloco SALVAMENTO AUTOMÁTICO).
   if(typeof _rascunhoAgendar==='function') _rascunhoAgendar();
   if(typeof _autoSaveAgendar==='function') _autoSaveAgendar();
+  // Aprovado: edição é simulação — a aprovação só cai ao SALVAR (ver
+  // _aprovSimulacaoPendente). Os demais status seguem como antes.
+  if(typeof aprovStatus!=='undefined' && aprovStatus==='aprovado'){ try{ _aprovSimulacaoAtualizarAviso(); }catch(e){} return; }
   _aprovVerificarDesvio('edicao');
 }
+/* ══════════════════════════════════════════════════════════════════════════
+   SIMULAÇÃO EM ORÇAMENTO APROVADO
+   ──────────────────────────────────────────────────────────────────────────
+   "quando entramos em um orçamento já aprovado qualquer alteração que seja
+   feita para simular, mesmo sem salvar, retorna para aprovação; quero que
+   somente retorne para aprovação se for salvo com alguma alteração".
+
+   Antes: marcarAlterado() derrubava a aprovação na hora da edição, e o
+   salvamento automático gravava a simulação sozinho em 15 s.
+   Agora:
+   • Editar um aprovado é SIMULAÇÃO: a aprovação continua; aparece a faixa
+     amarela avisando, com o botão para descartar.
+   • A aprovação só cai quando a pessoa SALVA (💾 Salvar / Salvar e Sair) —
+     e o sistema confirma antes, dizendo que vai voltar para a Análise.
+   • O salvamento automático não grava simulação de aprovado (a cópia local
+     de segurança continua sendo feita).
+   • PDF, contrato, OS e agenda não saem de uma simulação: o documento tem
+     de bater com o que foi aprovado.
+   • A conferência na abertura continua: se um aprovado foi salvo diferente
+     por outro caminho, ele cai ao abrir, como antes.
+   ══════════════════════════════════════════════════════════════════════════ */
+function _aprovSimulacaoPendente(){
+  try{
+    if(typeof aprovStatus==='undefined' || aprovStatus!=='aprovado' || !_naoSalvo) return false;
+    if(!snapshotAprovado) return true;   // aprovado sem retrato: qualquer edição é desvio
+    return diffsRequeremAprovacao(compararSnapshots(snapshotAprovado, tirarSnapshot()));
+  }catch(e){ return false; }
+}
+function _aprovSimulacaoAtualizarAviso(){
+  var pend=false;
+  try{ pend=_aprovSimulacaoPendente() && (typeof _orcVisivel!=='function' || _orcVisivel()); }catch(e){}
+  var el=document.getElementById('aprov-sim-faixa');
+  if(!pend){ if(el) el.remove(); return; }
+  if(el) return;
+  el=document.createElement('div');
+  el.id='aprov-sim-faixa';
+  el.style.cssText='position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:9500;background:#fff8e1;color:#5d4037;border:2px solid #f9a825;border-radius:8px;padding:8px 12px;font-size:12px;box-shadow:0 4px 16px rgba(0,0,0,.35);display:flex;gap:10px;align-items:center;max-width:94vw';
+  el.innerHTML='<span>🧪 <b>Simulação em orçamento aprovado.</b> A aprovação continua enquanto não salvar. Se <b>salvar</b>, volta para a Análise Técnica.</span>'
+    +'<button onclick="aprovSimulacaoDescartar()" style="background:#f9a825;color:#3e2723;border:none;border-radius:5px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap">↩️ Descartar alterações</button>';
+  document.body.appendChild(el);
+}
+async function aprovSimulacaoDescartar(){
+  if(!confirm('Descartar as alterações da simulação e voltar ao orçamento aprovado, como está salvo?')) return;
+  var id=driveIdAtual;
+  var nome=(gv('f-num')||'')+' - '+(gv('f-cliente')||'');
+  _naoSalvo=false;
+  try{ if(typeof _rascunhoLimpar==='function') _rascunhoLimpar(); }catch(e){}
+  var f=document.getElementById('aprov-sim-faixa'); if(f) f.remove();
+  if(id){ try{ await driveCarregar(id, nome); }catch(e){ alert('Não foi possível recarregar o orçamento: '+e.message); } }
+}
+// Antes de salvar de propósito: confirma que a aprovação vai cair.
+function _aprovSimulacaoConfirmarSalvar(){
+  if(!_aprovSimulacaoPendente()) return true;
+  return confirm('⚠️ Este orçamento está APROVADO e foi alterado (valores, quantidades, datas ou desconto).\n\nAo salvar, ele volta para a Análise Técnica e precisa ser aprovado de novo.\n\nOK = salvar e enviar para nova aprovação\nCancelar = continuar simulando sem salvar');
+}
+setInterval(_aprovSimulacaoAtualizarAviso, 2000);
+
 
 async function buscaCEP(c,e,n,ci,st,br){
   var cep=document.getElementById(c).value.replace(/\D/g,'');
@@ -8611,6 +8671,10 @@ async function logout(forcado){
 // e abortam a ação sem executar nada. ──
 var BOTOES_TRAVADOS_APROVACAO=['btn-download','btn-contrato','btn-os','btn-os-gestao','btn-agenda'];
 function _bloqueadoSemAprovacao(){
+  if(aprovStatus==='aprovado' && typeof _aprovSimulacaoPendente==='function' && _aprovSimulacaoPendente()){
+    alert('🧪 Este orçamento aprovado está com alterações de simulação (não salvas).\n\nO documento precisa bater com o que foi aprovado. Para gerar:\n• clique em "↩️ Descartar alterações" para voltar à versão aprovada, ou\n• salve, e o orçamento vai para nova aprovação.');
+    return true;
+  }
   if(aprovStatus!=='aprovado'){
     var si=SI[aprovStatus]||SI.rascunho;
     alert('⚠️ Orçamento aguardando aprovação.\n\nEsta ação só fica disponível depois que o orçamento for aprovado.\n\nStatus atual: '+si.label.replace(/^[^\s]+\s/,''));
@@ -10741,6 +10805,7 @@ function _orcTemItens(){
 
 function _autoSavePodeSalvar(){
   if(!_autoSaveLigado) return false;
+  if(typeof _aprovSimulacaoPendente==='function' && _aprovSimulacaoPendente()) return false;
   if(!usuarioAtual||!_naoSalvo||_modoLeitura||_carregandoOrc) return false;
   if(typeof _orcVisivel==='function' && !_orcVisivel()) return false;
   if(!(gv('f-num')||'').trim()) return false;
@@ -11808,6 +11873,7 @@ async function verificarLockEEditar(){
 }
 
 async function driveSalvar(){
+  if(!_aprovSimulacaoConfirmarSalvar()) return;
   // O clique em "💾 Salvar" precisa terminar com uma resposta clara. Antes,
   // se a gravação falhasse, a promessa era rejeitada sem ninguém tratar: a
   // única pista era um texto vermelho que sumia em 5 segundos.
@@ -13551,6 +13617,7 @@ async function salvarESair(){
     alert('Você precisa estar logado para salvar.');
     return;
   }
+  if(!_aprovSimulacaoConfirmarSalvar()) return;
   // Desabilitar botão durante o processo
   var btns = document.querySelectorAll('button[onclick="salvarESair()"]');
   btns.forEach(function(b){ b.disabled=true; b.textContent='💾 Salvando...'; });
@@ -39450,7 +39517,7 @@ document.getElementById('f-data').value=new Date().toISOString().split('T')[0];
 calcDiariasAuto();calc();renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
 // Auto-save a cada 3 minutos se houver alterações não salvas e orçamento já tiver ID no Drive
 setInterval(function(){
-  if(_naoSalvo && driveIdAtual && usuarioAtual){
+  if(_naoSalvo && driveIdAtual && usuarioAtual && !_aprovSimulacaoPendente()){
     console.log('[AutoSave] Salvando automaticamente...');
     salvarNoDrive({mostrarStatus:false}).then(function(){
       driveStatus('💾 Auto-salvo às '+new Date().toLocaleTimeString('pt-BR'),'ok');
