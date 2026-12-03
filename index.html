@@ -10239,6 +10239,8 @@ function renderRows(s){
         +'<td style="font-weight:700">'+fmt(tot)+'</td><td style="color:var(--text-muted);font-size:10px">'+fmt(tot*(1+IMP))+'</td>'
         +'<td><button class="bdel" onclick="delRow(\''+s+'\',\''+aid+'\',\''+r.id+'\')">✕</button></td>';
     }
+    // Campo de informação adicional na célula da descrição (3ª coluna).
+    try{ var _tdD=tr.children[2]; if(_tdD) _tdD.insertAdjacentHTML('beforeend', _complHtml(s,aid,r)); }catch(eCp){}
     tbody.appendChild(tr);
   });
   var cnt=Object.values(state[s].rows).reduce(function(t,a){return t+a.length;},0);
@@ -10260,6 +10262,32 @@ function renderRows(s){
   }
 }
 
+
+/* ── Informação adicional por item ─────────────────────────────────────────
+   "quero que a descrição que o sistema puxa do cadastro de equipamentos seja
+   editável, pois em alguns casos precisamos inserir alguma informação
+   importante". O nome do item continua sendo o do cadastro (é ele que liga
+   preço, estoque, disponibilidade e resolução do LED); o texto digitado
+   fica em r.compl e sai logo abaixo do nome no PDF, contrato, OS e agenda.
+   Não mexe na aprovação: é informação, não valor. */
+function _complTxt(r){ return (r && r.compl) ? String(r.compl).trim() : ''; }
+function _complHtml(s,aid,r){
+  var arg="'"+s+"','"+aid+"','"+r.id+"'";
+  if(_complTxt(r) || r._complAberto){
+    return '<div style="margin-top:3px"><input type="text" id="compl-'+r.id+'" value="'+eh(r.compl||'')+'" placeholder="Informação adicional deste item (sai no PDF, contrato e OS)" '
+      +'style="width:100%;min-width:170px;box-sizing:border-box;font-size:10.5px;font-style:italic;padding:3px 6px;border:1px dashed var(--border-strong,#999);border-radius:4px;background:var(--surface);color:var(--text)" '
+      +'onchange="updRow('+arg+',\'compl\',this.value)"></div>';
+  }
+  return ' <button type="button" title="Acrescentar uma informação a este item (sai no PDF, contrato e OS)" onclick="complAbrir('+arg+')" '
+    +'style="background:none;border:none;cursor:pointer;font-size:11px;opacity:.5;padding:0 3px;vertical-align:middle">✏️</button>';
+}
+function complAbrir(s,aid,id){
+  var r=((state[s].rows[aid])||[]).find(function(x){ return x.id===id; });
+  if(!r) return;
+  r._complAberto=true;
+  renderRows(s);
+  setTimeout(function(){ var e=document.getElementById('compl-'+id); if(e) e.focus(); },30);
+}
 function updRow(s,aid,id,field,val){
   var arr=state[s].rows[aid];if(!arr)return;
   var r=arr.find(function(x){return x.id===id;});if(!r)return;
@@ -10282,6 +10310,7 @@ function updRow(s,aid,id,field,val){
   else if(field==='diaria_auto'){r.diaria_auto=(val===true||val==='true'); if(r.diaria_auto){var _dA=getDiariasEquip();if(s==='servico')_dA=getDiasEvento();r.diaria=_dA;}}
   else if(field==='elObj')r.elObj=ELEV.find(function(e){return e.l===val;})||ELEV[0];
   else if(field==='carp')r.carp=(val==='true');
+  else if(field==='compl'){ var _c=String(val||'').trim(); if(_c){ r.compl=_c; }else{ delete r.compl; delete r._complAberto; } }
   else r[field]=val;
   if(field==='name'&&s==='video'){r.painel=isPainel(val);if(r.painel&&r.larg==null){r.larg=3;r.alt=2;r.elev=0;}}
   if(field==='name'&&s==='estrutura'){r.palco=isPalco(val);if(r.palco){r.larg=4;r.prof=2;r.elObj=ELEV[0];r.carp=false;r.carpT='novo';r.carpC='';}}
@@ -13786,6 +13815,7 @@ function buildDesc(r){
   var isPal=r.palco||isPalco(r.name);var d=r.name||'—';
   if(r.painel){var pxW=Math.round(r.larg*(getPx(r.name)||0)),pxH=Math.round(r.alt*(getPx(r.name)||0));d+=' '+Number(r.larg).toFixed(2)+'x'+Number(r.alt).toFixed(2)+'m';if(r.elev>0)d+=' – Elev: '+Number(r.elev).toFixed(2)+'m';d+='<br><span style="font-size:9px;color:var(--text-muted)">Resolucao: '+pxW+'x'+pxH+'px</span>';}
   else if(isPal){d='Palco '+Number(r.larg).toFixed(2)+'x'+Number(r.prof).toFixed(2)+'m – Elev: '+(r.elObj?r.elObj.l:'—');if(r.carp)d+='<br><span style="font-size:9px;color:var(--text-muted)">Carpete '+(r.carpT==='novo'?'Novo':'Usado')+(r.carpC?' – '+r.carpC:'')+'</span>';}
+  if(_complTxt(r)) d+='<br><span style="font-size:9px;font-style:italic">'+eh(_complTxt(r))+'</span>';
   return d;
 }
 
@@ -14401,7 +14431,7 @@ function _osBlocoGestaoSecao(st, chave, titulo, descricao, rotuloTotal){
       var t=0; try{ t=rowTot(r); }catch(e){ t=(Number(r.qty)||0)*(Number(r.val)||0)*(Number(r.diaria)||1); }
       total+=t; n++;
       var selo=r._adit?('<span class="selo-adit">'+eh(r._adit)+'</span> '):'';
-      corpo+='<tr><td class="qtd">'+eh(r.qty)+'x</td><td class="item">'+selo+eh(r.name||'')+'</td>'
+      corpo+='<tr><td class="qtd">'+eh(r.qty)+'x</td><td class="item">'+selo+eh(r.name||'')+(_complTxt(r)?'<br><i style="font-size:10px;color:#555">'+eh(_complTxt(r))+'</i>':'')+'</td>'
         +'<td style="text-align:right;padding:4px 7px;font-size:11px;border-bottom:1px solid #ddd">'+moeda(r.val)+'</td>'
         +'<td style="text-align:center;padding:4px 7px;font-size:11px;border-bottom:1px solid #ddd">'+eh(r.diaria||1)+'</td>'
         +'<td style="text-align:right;padding:4px 7px;font-size:11px;font-weight:bold;border-bottom:1px solid #ddd">'+moeda(t)+'</td></tr>';
@@ -14463,6 +14493,7 @@ function _montarOSHtml(form, dadosCompletos, avisoAditivos, opts){
     var selo=r._adit?('<span class="selo-adit">'+eh(r._adit)+'</span> '):'';
     if(r.painel){desc+=_descPainelOS(r);}
     else if(isPal){desc='Palco '+Number(r.larg).toFixed(2)+'×'+Number(r.prof).toFixed(2)+'m – Elev: '+(r.elObj?r.elObj.l:'—');if(r.carp)desc+=' | Carpete '+(r.carpT==='novo'?'Novo':'Usado')+(r.carpC?' – '+r.carpC:'');}
+    if(_complTxt(r)) desc+='<br><i style="font-size:10.5px;color:#444">'+eh(_complTxt(r))+'</i>';
     return'<tr><td class="qtd">'+r.qty+'x</td><td class="item">'+selo+desc+'</td><td class="chk">☐</td></tr>';
   }
   var corpoOS='';var multiAmb=todosAmb.length>1||todosAmb.some(function(a){return a.id!=='default';});
@@ -14980,7 +15011,7 @@ function _gaMontarDescricao(stForcado){
         desc='Palco '+Number(r.larg).toFixed(2)+'×'+Number(r.prof).toFixed(2)+'m – Elev: '+(r.elObj?r.elObj.l:'—');
         if(r.carp) desc+=' | Carpete '+(r.carpT==='novo'?'Novo':'Usado')+(r.carpC?' – '+r.carpC:'');
       }
-      linhas.push(r.qty+'x '+(r._adit?('['+r._adit+'] '):'')+desc);
+      linhas.push(r.qty+'x '+(r._adit?('['+r._adit+'] '):'')+desc+(_complTxt(r)?' ('+_complTxt(r)+')':''));
     });
   });
   return linhas.join('\n');
@@ -15385,7 +15416,7 @@ function _gaMontarDescricaoDe(form, state){
         desc='Palco '+Number(r.larg).toFixed(2)+'×'+Number(r.prof).toFixed(2)+'m – Elev: '+(r.elObj?r.elObj.l:'—');
         if(r.carp) desc+=' | Carpete '+(r.carpT==='novo'?'Novo':'Usado')+(r.carpC?' – '+r.carpC:'');
       }
-      linhas.push(r.qty+'x '+(r._adit?('['+r._adit+'] '):'')+desc);
+      linhas.push(r.qty+'x '+(r._adit?('['+r._adit+'] '):'')+desc+(_complTxt(r)?' ('+_complTxt(r)+')':''));
     });
   });
   return linhas.join('\n');
@@ -38289,7 +38320,7 @@ function osModGerarOS(lista, janela){
     var desc=r.name||'';
     if(r.painel&&r.larg&&r.alt){desc+=_descPainelOS(r);}
     else if(isPal&&r.larg&&r.prof){desc='Palco '+Number(r.larg).toFixed(2)+'×'+Number(r.prof).toFixed(2)+'m';if(r.elObj)desc+=' – Elev: '+r.elObj.l;}
-    return'<tr><td class="qtd">'+r.qty+'x</td><td class="item">'+eh(desc)+'</td><td class="chk">☐</td></tr>';
+    return'<tr><td class="qtd">'+r.qty+'x</td><td class="item">'+eh(desc)+(_complTxt(r)?'<br><i style="font-size:10.5px;color:#444">'+eh(_complTxt(r))+'</i>':'')+'</td><td class="chk">☐</td></tr>';
   }
 
   var _SEC_ICO_OS={som:'🔊',video:'🎬',luz:'⚡',estrutura:'🏗️',servico:'🔧',logistica:'🚛'};
@@ -40967,6 +40998,7 @@ function gerarContrato(){
         d='Palco '+Number(r.larg).toFixed(2)+'x'+Number(r.prof).toFixed(2)+'m - Elev: '+(r.elObj?r.elObj.l:'-');
         if(r.carp)d+='\nCarpete '+(r.carpT==='novo'?'Novo':'Usado')+(r.carpC?' - '+r.carpC:'');
       }
+      if(_complTxt(r)) d+='\n'+_complTxt(r);
       return d;
     }
     if(multiAmb){
