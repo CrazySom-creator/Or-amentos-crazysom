@@ -3047,9 +3047,6 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       <div><label>Consultor</label>
         <select id="dash-elab-cons">
           <option value="">Todos</option>
-          <option>Fabiano Santos</option><option>Giovana Borges</option>
-          <option>Jéssica Elisandra</option><option>Rafael Oliveira</option>
-          <option>Jefferson</option><option>Wagner Wolff</option>
         </select>
       </div>
       <div><button class="btn btn-r btn-sm" onclick="dashElabRenderizar()">📊 Aplicar</button></div>
@@ -3087,9 +3084,6 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       <div><label>Consultor</label>
         <select id="dash-cons">
           <option value="">Todos</option>
-          <option>Fabiano Santos</option><option>Giovana Borges</option>
-          <option>Jéssica Elisandra</option><option>Rafael Oliveira</option>
-          <option>Jefferson</option><option>Wagner Wolff</option>
         </select>
       </div>
       <div><button class="btn btn-r btn-sm" onclick="dashAtualizar(true)" title="Rebusca os orçamentos do Drive antes de filtrar, pra nunca mostrar dados desatualizados (ex.: uma venda marcada Ganha há pouco)">📊 Aplicar</button></div>
@@ -3330,9 +3324,6 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
         <div><label>Consultor</label>
           <select id="rf-prox-cons">
             <option value="">Todos</option>
-            <option>Fabiano Santos</option><option>Giovana Borges</option>
-            <option>Jéssica Elisandra</option><option>Rafael Oliveira</option>
-            <option>Jefferson</option><option>Wagner Wolff</option>
           </select>
         </div>
         <div><button class="btn btn-r btn-sm" onclick="relGerar('proximos')">🔍 Gerar</button></div>
@@ -37063,6 +37054,55 @@ function _popularFiltroConsultores(selId, extras, rotuloTodos){
   sel.value=atual||'';
 }
 
+
+/* ── Filtros de consultor: só a equipe ATIVA ───────────────────────────────
+   Relato: "nas seleções de consultor de todos os módulos não aparece o
+   Luiz Fonseca e continua aparecendo a consultora já desligada (Jéssica)".
+   Três filtros (Dashboard Comercial, Dashboard Elaboração e Próximos passos
+   dos relatórios) ainda tinham os nomes escritos à mão no HTML; os demais
+   juntavam a lista oficial com todo nome encontrado nos dados — e assim quem
+   saiu continuava aparecendo.
+   Agora toda lista de consultor, ao ser aberta, é conferida com a equipe
+   ativa (config/consultoresNomes, mantida em Admin > Usuários — quem está
+   bloqueado sai). Quem saiu não aparece mais para escolher; os orçamentos
+   dele continuam todos lá, em "Todos", e podem ser passados adiante em
+   Transferência de Responsável (lá a lista de ORIGEM continua mostrando
+   quem saiu, de propósito). */
+var _SEL_CONS_IDS=['dash-elab-cons','dash-cons','rf-prox-cons','funil-home-filtro-cons','tarefas-filtro-cons',
+  'lead-form-consultor','tf-consultor','aprov-filtro-cons','clientes-cons','falt-f-cons','arec-filtro-cons',
+  'metas-cons-add-select','conc-cons','log-cons','abc-cons','os-filtro-cons','posit-cons','funil-filtro-cons','transfer-para'];
+function _consAjustarSelect(sel){
+  var ativos=(typeof CONSULTORES_NOMES!=='undefined' && CONSULTORES_NOMES)||[];
+  if(!sel || !ativos.length) return;
+  var norm=function(x){ return String(x||'').trim().toLowerCase(); };
+  var setAt={}; ativos.forEach(function(n){ setAt[norm(n)]=true; });
+  var atual=sel.value;
+  var ops=Array.prototype.slice.call(sel.options);
+  // Lista que usa e-mail/código no value: só tira quem saiu, não reconstrói.
+  var porNome=ops.every(function(o){ return o.value==='' || o.value===o.text; });
+  if(!porNome){
+    ops.forEach(function(o){ if(o.value!=='' && o.value!==atual && !setAt[norm(o.text)]) o.remove(); });
+    return;
+  }
+  var primeiro=ops.filter(function(o){ return o.value===''; })[0];
+  var nomes=ativos.slice();
+  if(atual && !setAt[norm(atual)]) nomes.push(atual);   // filtro já escolhido continua visível
+  nomes.sort(function(a,b){ return a.localeCompare(b,'pt-BR',{sensitivity:'base'}); });
+  var chave=nomes.join('|');
+  if(sel.dataset.consLista===chave && ops.length===nomes.length+(primeiro?1:0)) return;
+  sel.innerHTML=(primeiro?'<option value="">'+eh(primeiro.text)+'</option>':'')
+    +nomes.map(function(n){ return '<option>'+eh(n)+'</option>'; }).join('');
+  sel.value=atual||'';
+  sel.dataset.consLista=chave;
+}
+function _consAjustarTodos(){ _SEL_CONS_IDS.forEach(function(id){ var el=document.getElementById(id); if(el) _consAjustarSelect(el); }); }
+(function(){
+  var h=function(ev){ var t=ev.target; if(t && t.tagName==='SELECT' && _SEL_CONS_IDS.indexOf(t.id)>=0) _consAjustarSelect(t); };
+  document.addEventListener('mousedown', h, true);
+  document.addEventListener('focusin', h, true);
+  document.addEventListener('touchstart', h, {capture:true, passive:true});
+})();
+
 async function popularConsultores(){
   var sel=document.getElementById('f-cons');
   if(!sel) return;
@@ -37079,6 +37119,7 @@ async function popularConsultores(){
   if(!nomes.length && Array.isArray(USUARIOS)) nomes=USUARIOS.map(function(u){return u.nome;});
   nomes=nomes.filter(function(n,i){return n&&nomes.indexOf(n)===i;}).sort(function(a,b){return a.localeCompare(b,'pt-BR');});
   CONSULTORES_NOMES=nomes.slice();
+  try{ _consAjustarTodos(); }catch(eCa){}
   // Preserva o consultor de um orçamento antigo mesmo se a pessoa não estiver mais na lista ativa
   if(atual && nomes.indexOf(atual)<0) nomes.push(atual);
   sel.innerHTML='<option value="">Selecione...</option>'+nomes.map(function(n){return '<option'+(n===atual?' selected':'')+'>'+eh(n)+'</option>';}).join('');
