@@ -4222,6 +4222,17 @@ var SCRIPT_URL='https://script.google.com/macros/s/AKfycbwV251xtPwAUjSn-CJM88-iy
       var d=doc.data();
       var nome=d._driveNome||doc.id;
       if(q && nome.toLowerCase().indexOf(q.toLowerCase())<0) return;
+      // Versão do documento: quando mudou desde que esta aba o leu (outra
+      // pessoa aprovou, alterou valores…), a cópia em cache é descartada e
+      // a próxima leitura busca o documento novo. Sem isso, Aprovações e os
+      // painéis mostravam status e valores antigos até alguém clicar em
+      // 🔄 Atualizar (relato do Rafael: aprovado aparecendo em análise e
+      // valor da lista diferente do orçamento aberto).
+      try{
+        var _ver=String(d._driveModTs||d._driveModificado||'');
+        if(typeof _driveCache!=='undefined' && _driveCache[doc.id] && _driveCache[doc.id]._versao!==_ver) delete _driveCache[doc.id];
+        if(typeof _driveVersao!=='undefined') _driveVersao[doc.id]=_ver;
+      }catch(eVer){}
       lista.push({id:doc.id,nome:nome.replace('.json',''),modificado:d._driveModificado||'',tamanho:0});
     });
     lista.sort(function(a,b){
@@ -4238,7 +4249,7 @@ var SCRIPT_URL='https://script.google.com/macros/s/AKfycbwV251xtPwAUjSn-CJM88-iy
     var d=snap.data();
     var nome=d._driveNome||id;
     var dados=Object.assign({},d);
-    delete dados._driveId;delete dados._driveNome;delete dados._driveModificado;
+    delete dados._driveId;delete dados._driveNome;delete dados._driveModificado;delete dados._driveModTs;
     return {ok:true,dados:dados,nome:nome.replace('.json','')};
   }
 
@@ -4305,7 +4316,7 @@ var SCRIPT_URL='https://script.google.com/macros/s/AKfycbwV251xtPwAUjSn-CJM88-iy
     // um segmento vazio no meio do nome.
     var evt=(body.dados&&body.dados.form&&body.dados.form['f-nome-evento'])||'';
     var nome=evt?(num+' - '+cli+' - '+evt+' - '+data+'.json'):(num+' - '+cli+' - '+data+'.json');
-    var doc=_semIndefinidos(Object.assign({},body.dados,{_driveId:id,_driveNome:nome,_driveModificado:_fmtDataBr(new Date())}));
+    var doc=_semIndefinidos(Object.assign({},body.dados,{_driveId:id,_driveNome:nome,_driveModificado:_fmtDataBr(new Date()),_driveModTs:Date.now()}));
 
     var tam=_tamanhoDoc(doc);
     var enxugou=false;
@@ -4338,7 +4349,7 @@ var SCRIPT_URL='https://script.google.com/macros/s/AKfycbwV251xtPwAUjSn-CJM88-iy
         if(!snap.exists) return {id:id,ok:false,erro:'not found'};
         var d=snap.data();
         var dados=Object.assign({},d);
-        delete dados._driveId;delete dados._driveNome;delete dados._driveModificado;
+        delete dados._driveId;delete dados._driveNome;delete dados._driveModificado;delete dados._driveModTs;
         return {id:id,ok:true,dados:dados};
       }catch(e){ return {id:id,ok:false,erro:e.message}; }
     }));
@@ -9069,7 +9080,11 @@ function mudarAbaAprov(aba){
 var _driveCache = {}; // id → dados carregados nesta sessão
 
 function _driveCacheGet(id){ return _driveCache[id]||null; }
-function _driveCacheSet(id, dados){ _driveCache[id]=dados; }
+var _driveVersao = {}; // id → versão vista na última listagem (ver _shimList)
+function _driveCacheSet(id, dados){
+  if(dados && typeof dados==='object' && _driveVersao[id]!==undefined) dados._versao=_driveVersao[id];
+  _driveCache[id]=dados;
+}
 function _driveCacheClear(){ _driveCache={}; }
 
 async function fetchComLimite(itens, limite){
@@ -13421,6 +13436,14 @@ function avisosToggle(id){
 function _valorOrcColuna(o){
   try{
     var v=dashValOrc(o);
+    var cort=0; try{ cort=dashValCortesia(o)||0; }catch(eC){}
+    if(cort>0){
+      // Com cortesia, a lista mostra o que entra de dinheiro; dentro do
+      // orçamento aparece o valor cheio. O selo explica a diferença.
+      var cheio=v+cort;
+      return '<span title="Valor cheio '+fmt(cheio)+' − cortesia '+fmt(cort)+'">'+(v>0?fmt(v):'R$ 0,00')
+        +' <span style="font-size:9px;font-weight:700;color:#ab47bc;border:1px solid #ab47bc;border-radius:3px;padding:0 4px;vertical-align:middle">🎁 −'+fmt(cort)+'</span></span>';
+    }
     if(!v || !isFinite(v)) return '<span style="color:var(--text-dim);font-weight:500">—</span>';
     return fmt(v);
   }catch(e){ return '<span style="color:var(--text-dim);font-weight:500">—</span>'; }
