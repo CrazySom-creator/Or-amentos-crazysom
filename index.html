@@ -3620,8 +3620,9 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
     <div><label>E-mail</label><input id="f-email" type="email" placeholder="cliente@empresa.com.br" oninput="marcarAlterado()"></div>
   </div>
   <div class="g3">
-    <div><label>Contato / Telefone</label><input id="f-tel" placeholder="Nome – (51) 99999-9999" oninput="marcarAlterado()"></div>
-    <div style="grid-column:span 2" id="f-cliente-cad-status"></div>
+    <div><label>Contato</label><input id="f-contato" placeholder="Nome do contato" oninput="marcarAlterado()"></div>
+    <div><label>Telefone</label><input id="f-tel" placeholder="(51) 99999-9999" oninput="marcarAlterado()"></div>
+    <div id="f-cliente-cad-status"></div>
   </div>
   <div class="g4">
     <div><label>CEP</label><div class="irow"><input id="f-cep" placeholder="00000-000" maxlength="9" oninput="fmtCep(this);marcarAlterado()"><button class="btn btn-o btn-sm" onclick="buscaCEP('f-cep','f-end','f-endnum','f-cidade','cep-st','f-bairro')">🔍</button></div><div class="hint" id="cep-st"></div></div>
@@ -3644,7 +3645,10 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
         <option value="">Selecione...</option>
       </select>
     </div>
-    <div><label>Resp. no Local / Tel.</label><input id="f-resp" placeholder="Nome – (51) 99999-9999" oninput="marcarAlterado()"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div><label>Resp. no Local</label><input id="f-resp" placeholder="Nome" oninput="marcarAlterado()"></div>
+      <div><label>Tel. do Resp.</label><input id="f-resp-tel" placeholder="(51) 99999-9999" oninput="marcarAlterado()"></div>
+    </div>
   </div>
   <div class="g4">
     <div><label>Local do Evento</label><input id="f-local" placeholder="Hotel Serra Azul, Salão Nobre..." oninput="marcarAlterado()"></div>
@@ -12131,7 +12135,7 @@ async function driveDeletar(id,nome){
   }
 }
 
-var FORM_IDS=['f-num','f-data','f-val','f-cons','f-fonte','f-cliente','f-doc','f-email','f-tel','f-cep','f-end','f-endnum','f-bairro','f-cidade','f-nome-evento','f-local','f-tipo','f-resp','f-cep-ev','f-end-ev','f-num-ev','f-bairro-ev','f-cid-ev','f-dia','f-sem','f-dia-fim','f-sem-fim','f-hi','f-hf','f-dm','f-hm','f-dm-fim','f-dd','f-hd','f-dd-fim','f-pub','f-obs','f-obs-os','f-pgto','f-pgto-tipo','f-svinc','desc-pct','desc-rs','arred-rs','val-liq','val-liq-si','f-bv'];
+var FORM_IDS=['f-num','f-data','f-val','f-cons','f-fonte','f-cliente','f-doc','f-email','f-contato','f-tel','f-cep','f-end','f-endnum','f-bairro','f-cidade','f-nome-evento','f-local','f-tipo','f-resp','f-resp-tel','f-cep-ev','f-end-ev','f-num-ev','f-bairro-ev','f-cid-ev','f-dia','f-sem','f-dia-fim','f-sem-fim','f-hi','f-hf','f-dm','f-hm','f-dm-fim','f-dd','f-hd','f-dd-fim','f-pub','f-obs','f-obs-os','f-pgto','f-pgto-tipo','f-svinc','desc-pct','desc-rs','arred-rs','val-liq','val-liq-si','f-bv'];
 function getForm(){var o={};FORM_IDS.forEach(function(id){var e=document.getElementById(id);if(e)o[id]=e.value;});if((!o['f-bv']||o['f-bv']==='0')&&_bvStorage>0)o['f-bv']=String(_bvStorage);return o;}
 // CORREÇÃO (bug de "mistura de orçamentos"): antes, setForm() só tocava nos
 // campos presentes no objeto `f` (Object.keys(f)). Orçamentos salvos ANTES
@@ -12156,8 +12160,45 @@ function getForm(){var o={};FORM_IDS.forEach(function(id){var e=document.getElem
 // opção (identificada como inativa no caso do consultor) para que o registro
 // nunca perca o que foi salvo. popularConsultores() já preserva o nome do
 // consultor do orçamento aberto, então a opção continua lá depois.
+/* ── Contato e telefone em campos separados ────────────────────────────────
+   "separe contato e telefone em dois campos distintos, pois a informação é
+   utilizada na fatura". Antes era um campo só ("Nome – (51) 9…") no cliente
+   e no responsável do local. Agora: f-contato + f-tel e f-resp + f-resp-tel.
+   Orçamentos antigos são separados sozinhos ao abrir (o telefone é achado
+   no texto; o resto vira o nome). Onde aparece junto (PDF, OS, agenda) o
+   sistema volta a juntar os dois. */
+function _separarNomeTel(txt){
+  var t=String(txt||'').trim();
+  if(!t) return {nome:'',tel:''};
+  var m=t.match(/(\+?55\s*)?\(?\d{2}\)?\s*9?\s?\d{4}[-.\s]?\d{4}/);
+  if(!m) return {nome:t, tel:''};
+  var tel=m[0].trim();
+  var nome=(t.slice(0,m.index)+' '+t.slice(m.index+m[0].length))
+    .replace(/\b(tel|telefone|fone|cel|celular|whats(app)?)\b\.?\s*:?/ig,' ')
+    .replace(/[\s|–—:\/,;-]+$/,'').replace(/^[\s|–—:\/,;-]+/,'').replace(/\s{2,}/g,' ').trim();
+  return {nome:nome, tel:tel};
+}
+function _juntarNomeTel(nome,tel){
+  nome=String(nome||'').trim(); tel=String(tel||'').trim();
+  return (nome&&tel)?(nome+' – '+tel):(nome||tel);
+}
+function _formContatoTxt(f){ f=f||{}; return _juntarNomeTel(f['f-contato'], f['f-tel']); }
+function _formRespTxt(f){ f=f||{}; return _juntarNomeTel(f['f-resp'], f['f-resp-tel']); }
+function _telContatoTela(){ return _juntarNomeTel(gv('f-contato'), gv('f-tel')); }
+function _telRespTela(){ return _juntarNomeTel(gv('f-resp'), gv('f-resp-tel')); }
+// Orçamento salvo no formato antigo: separa sem marcar como alterado.
+function _migrarContatosForm(f){
+  if(!f) return f;
+  if(!f['f-contato'] && f['f-tel'] && /[A-Za-zÀ-ÿ]{2}/.test(f['f-tel'])){
+    var a=_separarNomeTel(f['f-tel']); f['f-contato']=a.nome; f['f-tel']=a.tel;
+  }
+  if(!f['f-resp-tel'] && f['f-resp']){
+    var b=_separarNomeTel(f['f-resp']); if(b.tel){ f['f-resp']=b.nome; f['f-resp-tel']=b.tel; }
+  }
+  return f;
+}
 function setForm(f){
-  f=f||{};
+  f=_migrarContatosForm(Object.assign({}, f||{}));
   FORM_IDS.forEach(function(id){
     var e=document.getElementById(id);
     if(!e) return;
@@ -13903,13 +13944,13 @@ function buildPDF(tipo){
   var blocos='<div class="clibox"><div class="cn">'+(gv('f-cliente')||'—')+'</div><div class="cs">'
     +(gv('f-doc')?'<b>CNPJ/CPF:</b> '+gv('f-doc')+'<br>':'')
     +(endCli?'<b>Endereço:</b> '+endCli+'<br>':'')
-    +(gv('f-tel')?'<b>Contato:</b> '+gv('f-tel')+'<br>':'')+'</div></div>'
+    +(_telContatoTela()?'<b>Contato:</b> '+eh(_telContatoTela())+'<br>':'')+'</div></div>'
     +'<div class="evpbox"><div class="en">📍 '+(gv('f-local')||'Local do Evento')+'</div><div class="es">'
     +(endEv?'<b>Endereço:</b> '+endEv+'<br>':'')
     +'<b>Tipo:</b> '+(gv('f-tipo')||'—')+' | <b>Data:</b> '+(horEv||'—')+'<br>'
     +(mStr?'<b>Montagem:</b> '+mStr:'')+(dStr?' | <b>Desmontagem:</b> '+dStr+'<br>':'')
     +(gv('f-pub')?'<b>Público:</b> '+parseInt(gv('f-pub')).toLocaleString('pt-BR')+' pessoas<br>':'')
-    +(gv('f-resp')?'<b>Resp.:</b> '+gv('f-resp')+'<br>':'')
+    +(_telRespTela()?'<b>Resp.:</b> '+eh(_telRespTela())+'<br>':'')
     +(gv('f-cons')?'<b>Consultor:</b> '+gv('f-cons'):'')+'</div></div>';
 
   // Coletar ambientes agrupados por nome (evita repetição)
@@ -14529,7 +14570,7 @@ function _montarOSHtml(form, dadosCompletos, avisoAditivos, opts){
     +(endEv?'<tr><td class="lbl">Endereço:</td><td colspan="3">'+endEv+'</td></tr>':'')
     +'<tr><td class="lbl">Data/Hora:</td><td>'+(horEv||'—')+'</td><td class="lbl">Público:</td><td>'+(form['f-pub']?parseInt(form['f-pub']).toLocaleString('pt-BR')+' pessoas':'—')+'</td></tr>'
     +(mStr?'<tr><td class="lbl">Montagem:</td><td>'+mStr+'</td><td class="lbl">Desmontagem:</td><td>'+(dStr||'—')+'</td></tr>':'')
-    +(form['f-resp']?'<tr><td class="lbl">Resp. no Local:</td><td colspan="3"><b>'+eh(form['f-resp'])+'</b></td></tr>':'')
+    +(_formRespTxt(_migrarContatosForm(Object.assign({},form)))?'<tr><td class="lbl">Resp. no Local:</td><td colspan="3"><b>'+eh(_formRespTxt(_migrarContatosForm(Object.assign({},form))))+'</b></td></tr>':'')
     +'</table></div>'
     +'<table class="eq"><thead><tr><th style="width:48px">QTD</th><th>EQUIPAMENTO / SERVIÇO</th><th style="width:30px;text-align:center">✓</th></tr></thead><tbody>'+corpoOS+'</tbody></table>'
     +(gestao?_osBlocoGestaoLogistica(st):'')
@@ -14952,8 +14993,8 @@ function _gaMontarDescricao(stForcado){
   linhas.push('Local e nome do evento: '+(localEv||'—'));
   var endEv=[gv('f-end-ev'),gv('f-num-ev'),gv('f-bairro-ev'),gv('f-cid-ev')].filter(Boolean).join(', ');
   if(endEv) linhas.push('Endereço: '+endEv);
-  if(gv('f-tel')) linhas.push('Contato: '+gv('f-tel'));
-  if(gv('f-resp')) linhas.push('Resp. no local: '+gv('f-resp'));
+  if(_telContatoTela()) linhas.push('Contato: '+_telContatoTela());
+  if(_telRespTela()) linhas.push('Resp. no local: '+_telRespTela());
   var horEv=fD(gv('f-dia'));
   if(gv('f-sem')) horEv+=' ('+gv('f-sem')+')';
   var dFim=gv('f-dia-fim');
@@ -15357,8 +15398,9 @@ function _gaMontarDescricaoDe(form, state){
   linhas.push('Local e nome do evento: '+(localEv||'—'));
   var endEv=[form['f-end-ev'],form['f-num-ev'],form['f-bairro-ev'],form['f-cid-ev']].filter(Boolean).join(', ');
   if(endEv) linhas.push('Endereço: '+endEv);
-  if(form['f-tel']) linhas.push('Contato: '+form['f-tel']);
-  if(form['f-resp']) linhas.push('Resp. no local: '+form['f-resp']);
+  var _fmC=_migrarContatosForm(Object.assign({},form));
+  if(_formContatoTxt(_fmC)) linhas.push('Contato: '+_formContatoTxt(_fmC));
+  if(_formRespTxt(_fmC)) linhas.push('Resp. no local: '+_formRespTxt(_fmC));
   var horEv=fD(form['f-dia']);
   if(form['f-sem']) horEv+=' ('+form['f-sem']+')';
   var dFim=form['f-dia-fim'];
@@ -31851,6 +31893,7 @@ var PERM_MODULOS = [
   {id:'cliente', label:'👤 Dados do Cliente', campos:[
     {id:'f-cliente', label:'Nome / Razão Social'},
     {id:'f-doc',     label:'CPF / CNPJ'},
+    {id:'f-contato', label:'Contato'},
     {id:'f-tel',     label:'Telefone'},
     {id:'f-cep',     label:'CEP'},
     {id:'f-end',     label:'Endereço'},
@@ -31862,6 +31905,7 @@ var PERM_MODULOS = [
     {id:'f-local',   label:'Local'},
     {id:'f-tipo',    label:'Tipo de Evento'},
     {id:'f-resp',    label:'Responsável'},
+    {id:'f-resp-tel',label:'Tel. do Responsável'},
     {id:'f-cep-ev',  label:'CEP do Evento'},
     {id:'f-end-ev',  label:'Endereço do Evento'},
     {id:'f-pub',     label:'Público Estimado'}
@@ -33294,8 +33338,8 @@ function aplicarPermissoes(){
   // ── Campos de formulário diretos (input/select/textarea) ──────────────────
   var camposForm=[
     'f-num','f-data','f-val','f-cons','f-fonte',
-    'f-cliente','f-doc','f-tel','f-cep','f-end','f-endnum','f-bairro','f-cidade',
-    'f-nome-evento','f-local','f-tipo','f-resp','f-cep-ev','f-end-ev','f-num-ev','f-bairro-ev','f-cid-ev',
+    'f-cliente','f-doc','f-contato','f-tel','f-cep','f-end','f-endnum','f-bairro','f-cidade',
+    'f-nome-evento','f-local','f-tipo','f-resp','f-resp-tel','f-cep-ev','f-end-ev','f-num-ev','f-bairro-ev','f-cid-ev',
     'f-dia','f-dia-fim','f-hi','f-hf','f-dm','f-hm','f-dm-fim','f-dd','f-hd','f-dd-fim','f-pub',
     'f-obs','f-obs-os','f-pgto','f-svinc',
     'desc-pct','desc-rs','arred-rs','val-liq','f-bv'
@@ -34631,6 +34675,7 @@ function _clientePreencherOrcamento(c){
   document.getElementById('f-doc').value=c.doc||'';
   document.getElementById('f-email').value=c.email||'';
   document.getElementById('f-tel').value=c.tel||'';
+  var _elCt=document.getElementById('f-contato'); if(_elCt) _elCt.value=c.contato||'';
   document.getElementById('f-cep').value=c.cep||'';
   document.getElementById('f-end').value=c.end||'';
   document.getElementById('f-endnum').value=c.endnum||'';
@@ -34794,7 +34839,7 @@ function clienteHistoricoAbrirOrcamento(id,nome){
 
 function clienteCadastroRapido(){
   clienteNovo({
-    doc:gv('f-doc'),nome:gv('f-cliente'),tel:gv('f-tel'),email:gv('f-email'),
+    doc:gv('f-doc'),nome:gv('f-cliente'),tel:gv('f-tel'),contato:gv('f-contato'),email:gv('f-email'),
     cep:gv('f-cep'),end:gv('f-end'),endnum:gv('f-endnum'),bairro:gv('f-bairro'),cidade:gv('f-cidade')
   });
   // Após salvar, vincula automaticamente ao orçamento atual
@@ -38447,7 +38492,7 @@ function osModGerarOS(lista, janela){
       +(endEv?'<tr><td class="lbl">Endereço:</td><td colspan="3">'+eh(endEv)+'</td></tr>':'')
       +'<tr><td class="lbl">Data/Hora:</td><td>'+horEv+'</td><td class="lbl">Público:</td><td>'+(f['f-pub']?parseInt(f['f-pub']).toLocaleString('pt-BR')+' pessoas':'—')+'</td></tr>'
       +(mStr?'<tr><td class="lbl">Montagem:</td><td>'+mStr+'</td><td class="lbl">Desmontagem:</td><td>'+(dStr||'—')+'</td></tr>':'')
-      +(f['f-resp']?'<tr><td class="lbl">Resp. no Local:</td><td colspan="3"><b>'+eh(f['f-resp'])+'</b></td></tr>':'')
+      +(_formRespTxt(_migrarContatosForm(Object.assign({},f)))?'<tr><td class="lbl">Resp. no Local:</td><td colspan="3"><b>'+eh(_formRespTxt(_migrarContatosForm(Object.assign({},f))))+'</b></td></tr>':'')
       +'</table></div>'
       +'<table class="eq"><thead><tr><th style="width:48px">QTD</th><th>EQUIPAMENTO / SERVIÇO</th><th style="width:30px;text-align:center">✓</th></tr></thead><tbody>'+corpoOS+'</tbody></table>'
       +(_gesLote?_osBlocoGestaoLogistica(st):'')
@@ -39936,7 +39981,7 @@ function abrirPreviewContrato(){
   // Preenche o modal
   document.getElementById('pc-cliente').value=gv('f-cliente')||'';
   document.getElementById('pc-doc').value=gv('f-doc')||'';
-  document.getElementById('pc-tel').value=gv('f-tel')||'';
+  document.getElementById('pc-tel').value=_telContatoTela()||'';
   document.getElementById('pc-end').value=endCliStr;
   document.getElementById('pc-bairro').value=gv('f-bairro')||'';
   document.getElementById('pc-cidade').value=gv('f-cidade')||'';
@@ -40215,7 +40260,7 @@ function _fatCidadeUf(txt){
   return {cidade:t, uf:uf};
 }
 function _fatDoOrcamento(form, dados, valorTotal){
-  form=form||{}; dados=dados||{};
+  form=_migrarContatosForm(Object.assign({}, form||{})); dados=dados||{};
   var cu=_fatCidadeUf(form['f-cidade']);
   var end=[form['f-end'],form['f-endnum']].filter(Boolean).join(', ');
   var num=form['f-num']||'';
