@@ -40363,11 +40363,31 @@ function _fatDoPeriodoOrdenadas(){
   return (_fatLista||[]).filter(function(f){ return _fatNoPeriodo(f,p); })
     .sort(function(a,b){ return String(a.emissao).localeCompare(String(b.emissao)) || String(a.numero).localeCompare(String(b.numero)); });
 }
-function fatExportarPdfLote(){
+// A biblioteca de PDF (jsPDF) não vem carregada com a página: o sistema
+// busca na hora de gerar (igual ao contrato). Sem isto, os botões de PDF,
+// pré-visualização e lote da fatura davam erro e não faziam nada.
+var _fatJsPdfPromessa=null;
+function _fatGarantirJsPDF(){
+  if((window.jspdf&&window.jspdf.jsPDF)||window.jsPDF) return Promise.resolve();
+  if(_fatJsPdfPromessa) return _fatJsPdfPromessa;
+  _fatJsPdfPromessa=new Promise(function(ok,falha){
+    var sc=document.createElement('script');
+    sc.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+    sc.onload=function(){ ok(); };
+    sc.onerror=function(){ _fatJsPdfPromessa=null; falha(new Error('Não foi possível carregar a biblioteca de PDF. Verifique a internet e tente de novo.')); };
+    document.head.appendChild(sc);
+  });
+  return _fatJsPdfPromessa;
+}
+function _fatNovoDoc(){
+  var J=(window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;
+  return new J({orientation:'portrait',unit:'mm',format:'a4'});
+}
+async function fatExportarPdfLote(){
   var lista=_fatDoPeriodoOrdenadas(), p=_fatPeriodo();
   if(!lista.length){ alert('Nenhuma fatura emitida no período escolhido.'); return; }
-  var jsPDF=window.jspdf.jsPDF;
-  var doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+  try{ await _fatGarantirJsPDF(); }catch(e){ alert('⚠️ '+e.message); return; }
+  var doc=_fatNovoDoc();
   lista.forEach(function(f,i){ if(i>0) doc.addPage(); _fatDesenhar(doc,f); });
   doc.save('Faturas_'+(p.de?_fatBr(p.de).replace(/\//g,'-'):'inicio')+'_a_'+(p.ate?_fatBr(p.ate).replace(/\//g,'-'):'hoje')+'_('+lista.length+').pdf');
 }
@@ -40644,9 +40664,9 @@ async function fatSalvar(gerarPdf){
    sem gravar nada. Do formulário, usa o que está digitado agora (fatura nova
    mostra o número previsto — o definitivo é dado ao salvar). */
 var _fatPrevUrl=null, _fatPrevDados=null, _fatPrevDoForm=false;
-function _fatPreviewAbrir(f, rotulo){
-  var jsPDF=window.jspdf.jsPDF;
-  var doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+async function _fatPreviewAbrir(f, rotulo){
+  try{ await _fatGarantirJsPDF(); }catch(e){ alert('⚠️ '+e.message); return; }
+  var doc=_fatNovoDoc();
   _fatDesenhar(doc,f);
   if(_fatPrevUrl){ try{ URL.revokeObjectURL(_fatPrevUrl); }catch(e){} }
   _fatPrevUrl=URL.createObjectURL(doc.output('blob'));
@@ -40697,9 +40717,9 @@ function fatPdfPorId(id){
 }
 
 /* ── PDF no layout do modelo ─────────────────────────────────────────────── */
-function fatGerarPdf(f){
-  var jsPDF=window.jspdf.jsPDF;
-  var doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+async function fatGerarPdf(f){
+  try{ await _fatGarantirJsPDF(); }catch(e){ alert('⚠️ '+e.message); return; }
+  var doc=_fatNovoDoc();
   _fatDesenhar(doc,f);
   var nomeCli=String((f.cliente&&f.cliente.razao)||'cliente').replace(/[^a-zA-Z0-9À-ÿ\s]/g,'').trim().replace(/\s+/g,'_').slice(0,40);
   doc.save('Fatura_'+String(f.numero||'').replace(/\//g,'-')+'_'+nomeCli+'.pdf');
