@@ -40512,15 +40512,141 @@ async function fatAbrirDoOrcamento(){
   var f=_fatDoOrcamento(getForm(), _dEu, valor);
   f.driveId=(typeof driveIdAtual!=='undefined'&&driveIdAtual)||'';
   document.getElementById('fat-ov').classList.add('open');
-  // Já existe fatura deste orçamento? Oferece reabrir em vez de duplicar.
+  document.getElementById('fat-corpo').innerHTML='<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px">⏳ Conferindo se este evento tem aditivos…</div>';
+  var ctx=await _fatFamilia({form:getForm(), dados:_dEu, valor:valor, driveId:f.driveId});
+  if(ctx && ctx.inc.length){ _fatRenderEscolhaAditivos(ctx); return; }
+  await _fatSeguirCom(f);
+}
+/* ── Fatura com aditivos ────────────────────────────────────────────────────
+   "quero que a fatura tenha a mesma opção do contrato quando temos orçamento
+   aditivo: emitir uma fatura referente ao aditivo ou unificar tudo na mesma
+   fatura". Mesma regra do contrato e da OS: entram os aditivos em Venda
+   Ganha + o aditivo que está aberto (é ele que está sendo faturado).
+   • FATURA UNIFICADA — nº do evento; uma linha por documento (contrato
+     original e cada aditivo) com o valor de cada um; total = soma.
+   • FATURA DO ADITIVO — só o aditivo escolhido; linha 1 "… CONFORME TERMO
+     ADITIVO N. x AO CONTRATO nº."; valor e vencimento do aditivo.
+   • SOMENTE ESTE ORÇAMENTO — como antes. */
+var _fatCtxAd=null;
+async function _fatFamilia(eu){
+  var num=(eu.form&&eu.form['f-num'])||'';
+  if(!num || typeof _aditivoBaseNum!=='function') return null;
+  var base=_aditivoBaseNum(num);
+  var fam=[];
+  try{ fam=await aditivosCarregarFamilia(base, true)||[]; }catch(e){ fam=[]; }
+  var lista=fam.filter(function(x){ return x && x.form && x.form['f-num']!==num; });
+  lista.push({form:eu.form, dados:eu.dados, driveId:eu.driveId, _eu:true, _valor:eu.valor});
+  var reg=lista.filter(function(x){ return !_ehAditivoNum(x.form['f-num']) && _aditivoBaseNum(x.form['f-num'])===base; })[0]||null;
+  var ads=lista.filter(function(x){ return _ehAditivoNum(x.form['f-num']); })
+               .sort(function(a,b){ return _aditivoSeq(a.form['f-num'])-_aditivoSeq(b.form['f-num']); });
+  if(!ads.length) return null;
+  var inc=ads.filter(function(x){ return x._eu || (x.dados&&x.dados.comercialStatus)==='ganha'; });
+  var fora=ads.filter(function(x){ return inc.indexOf(x)<0; });
+  return {num:num, base:base, ehAd:_ehAditivoNum(num), eu:lista[lista.length-1], reg:reg, inc:inc, fora:fora};
+}
+function _fatValDe(x){ if(!x) return 0; if(x._eu) return Number(x._valor)||0; try{ return _dashValOrcCalc(x)||0; }catch(e){ return 0; } }
+function _fatTxtLinha(numDoc, base){
+  return _ehAditivoNum(numDoc)
+    ? 'LOCAÇÃO DE EQUIPAMENTOS AUDIOVISUAIS, CONFORME TERMO ADITIVO N. '+_aditivoSeq(numDoc)+' AO CONTRATO '+base+'.'
+    : 'LOCAÇÃO DE EQUIPAMENTOS AUDIOVISUAIS, CONFORME CONTRATO '+base+'.';
+}
+function _fatPrimeiroVenc(docs){
+  var datas=[];
+  docs.forEach(function(x){ ((x.dados&&x.dados.finParcelas)||[]).forEach(function(p){ if(p&&p.data&&p.status!=='pago'&&p.status!=='recebido') datas.push(p.data); }); });
+  datas.sort();
+  return datas[0]||'';
+}
+function _fatMontarModo(ctx, modo, numAd){
+  var r=function(v){ return Math.round((Number(v)||0)*100)/100; };
+  if(modo==='unificada'){
+    var docs=[ctx.reg].concat(ctx.inc).filter(Boolean);
+    var tot=docs.reduce(function(t,x){ return t+_fatValDe(x); },0);
+    var src=ctx.reg||ctx.eu;
+    var f=_fatDoOrcamento(src.form, src.dados, tot);
+    f.orcNum=ctx.base; f.driveId=src.driveId||'';
+    var linhas=docs.map(function(x){ var v=r(_fatValDe(x)); return {qtd:'1', desc:_fatTxtLinha(x.form['f-num'],ctx.base), unit:v, total:v}; });
+    if(linhas.length>FAT_LINHAS){
+      var resto=linhas.splice(FAT_LINHAS-1);
+      var vr=r(resto.reduce(function(t,l){ return t+l.total; },0));
+      linhas.push({qtd:'1', desc:'LOCAÇÃO DE EQUIPAMENTOS AUDIOVISUAIS, CONFORME DEMAIS TERMOS ADITIVOS AO CONTRATO '+ctx.base+'.', unit:vr, total:vr});
+    }
+    while(linhas.length<FAT_LINHAS) linhas.push({qtd:'',desc:'',unit:'',total:''});
+    f.linhas=linhas; f.total=r(tot);
+    var venc=_fatPrimeiroVenc(docs); if(venc) f.vencimento=venc;
+    f.tipo='unificada'; f.docs=docs.map(function(x){ return x.form['f-num']; });
+    return f;
+  }
+  if(modo==='aditivo'){
+    var x=ctx.inc.filter(function(z){ return z.form['f-num']===numAd; })[0]||ctx.inc[ctx.inc.length-1];
+    var v=r(_fatValDe(x));
+    var fa=_fatDoOrcamento(x.form, x.dados, v);
+    fa.driveId=x.driveId||'';
+    fa.linhas[0].desc=_fatTxtLinha(x.form['f-num'], ctx.base);
+    fa.tipo='aditivo'; fa.docs=[x.form['f-num']];
+    return fa;
+  }
+  var e=ctx.eu, fn=_fatDoOrcamento(e.form, e.dados, _fatValDe(e));
+  fn.driveId=e.driveId||''; fn.tipo='normal';
+  if(_ehAditivoNum(e.form['f-num'])) fn.linhas[0].desc=_fatTxtLinha(e.form['f-num'], ctx.base);
+  return fn;
+}
+function _fatRenderEscolhaAditivos(ctx){
+  _fatCtxAd=ctx;
+  var c=document.getElementById('fat-corpo');
+  document.getElementById('fat-btn-nova').style.display='none';
+  var moeda=function(v){ return 'R$ '+_fatMoeda(v); };
+  var docs=[ctx.reg].concat(ctx.inc).filter(Boolean);
+  var tot=docs.reduce(function(t,x){ return t+_fatValDe(x); },0);
+  var comp=docs.map(function(x){ var n=x.form['f-num']; return (_ehAditivoNum(n)?_aditivoRotulo(n):'Contrato original')+' — N. '+eh(n)+': <b>'+moeda(_fatValDe(x))+'</b>'; }).join('<br>');
+  var opts=ctx.inc.map(function(x){
+    var n=x.form['f-num'], sel=ctx.ehAd? n===ctx.num : x===ctx.inc[ctx.inc.length-1];
+    return '<option value="'+eh(n)+'"'+(sel?' selected':'')+'>'+eh(_aditivoRotulo(n)+' — N. '+n+' — '+moeda(_fatValDe(x)))+'</option>';
+  }).join('');
+  var radio=function(v,tit,desc,chk,dis){
+    return '<label style="display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:7px;margin-top:8px;background:var(--surface-3);cursor:'+(dis?'not-allowed':'pointer')+';opacity:'+(dis?'.5':'1')+'">'
+      +'<input type="radio" name="fat-modo" value="'+v+'"'+(chk?' checked':'')+(dis?' disabled':'')+' onchange="_fatModoMudou()" style="margin-top:3px">'
+      +'<span style="font-size:12px;color:var(--text)"><b>'+tit+'</b><br><span style="font-size:11px;color:var(--text-muted)">'+desc+'</span></span></label>';
+  };
+  c.innerHTML='<div style="background:var(--surface-2);border:2px solid #3949ab;border-radius:8px;padding:12px 14px">'
+    +'<div style="font-weight:800;color:#3949ab;font-size:13px">➕ Este evento tem aditivo(s) — escolha a fatura</div>'
+    +'<div style="font-size:11px;color:var(--text-muted);margin-top:3px">Entram: '+ctx.inc.map(function(x){ return '<b>'+eh(x.form['f-num'])+'</b>'; }).join(', ')
+    +(ctx.fora.length?(' · Fora (não estão em Venda Ganha): '+ctx.fora.map(function(x){ return eh(x.form['f-num']); }).join(', ')):'')+'</div>'
+    +radio('unificada','🧾 Fatura unificada (original + aditivos)',
+        ctx.reg?('Uma fatura só, com o nº do evento '+eh(ctx.base)+' e uma linha para cada documento:<br>'+comp+'<br><span style="color:#3949ab;font-weight:800">Total: '+moeda(tot)+'</span>')
+               :('Indisponível: o orçamento original '+eh(ctx.base)+' não foi encontrado no servidor.'),
+        !!ctx.reg, !ctx.reg)
+    +radio('aditivo','📎 Fatura só do aditivo',
+        'Fatura separada, só com o valor do aditivo escolhido, referente ao termo aditivo do contrato.', !ctx.reg, false)
+    +'<div id="fat-modo-ad" style="margin:6px 0 0 30px;display:'+(ctx.reg?'none':'block')+'"><select id="fat-modo-ad-num" style="padding:6px 8px;background:var(--surface);border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px">'+opts+'</select></div>'
+    +radio('normal','Somente este orçamento ('+eh(ctx.num)+')','Como era antes: só o orçamento aberto, com o valor dele.', false, false)
+    +'</div>'
+    +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">'
+    +'<button class="btn btn-o" onclick="_fatRenderLista()">← Lista de faturas</button>'
+    +'<button class="btn btn-r" onclick="fatAditivoContinuar()">Continuar ➜</button></div>';
+}
+function _fatModoMudou(){
+  var m=(document.querySelector('input[name="fat-modo"]:checked')||{}).value;
+  var el=document.getElementById('fat-modo-ad'); if(el) el.style.display=(m==='aditivo')?'block':'none';
+}
+async function fatAditivoContinuar(){
+  var ctx=_fatCtxAd; if(!ctx) return;
+  var m=(document.querySelector('input[name="fat-modo"]:checked')||{}).value||'normal';
+  var nAd=(document.getElementById('fat-modo-ad-num')||{}).value||'';
+  var f=_fatMontarModo(ctx, m, nAd);
+  await _fatSeguirCom(f);
+}
+// Daqui em diante é igual para todos: oferece reabrir a fatura que já
+// existe para o mesmo documento, senão numera e abre o formulário.
+async function _fatSeguirCom(f){
   try{ await _fatCarregar(); }catch(e){}
-  var ja=(_fatLista||[]).filter(function(x){ return x.orcNum===f.orcNum; });
-  if(ja.length && confirm('O orçamento '+f.orcNum+' já tem '+(ja.length===1?'a fatura '+ja[0].numero:ja.length+' faturas')+'.\n\nOK = abrir a última para editar/reimprimir\nCancelar = criar uma nova fatura')){
+  var ja=(_fatLista||[]).filter(function(x){ return x.orcNum===f.orcNum && (x.tipo||'normal')===(f.tipo||'normal'); });
+  if(ja.length && confirm('Já existe '+(ja.length===1?'a fatura '+ja[0].numero:ja.length+' faturas')+' para '+f.orcNum+(f.tipo==='unificada'?' (unificada)':'')+'.\n\nOK = abrir a última para editar/reimprimir\nCancelar = criar uma nova fatura')){
     _fatAtual=JSON.parse(JSON.stringify(ja[0])); _fatRenderForm(); return;
   }
   f.numero=await _fatSugerirNumero(f.emissao);
   _fatAtual=f; _fatRenderForm();
 }
+
 
 async function _fatRenderLista(filtro){
   var c=document.getElementById('fat-corpo');
@@ -40540,7 +40666,7 @@ async function _fatRenderLista(filtro){
       +'<td style="padding:7px 8px;font-weight:800">'+eh(f.numero)+'</td>'
       +'<td style="padding:7px 8px">'+_fatBr(f.emissao)+'</td>'
       +'<td style="padding:7px 8px">'+eh((f.cliente&&f.cliente.razao)||'—')+'</td>'
-      +'<td style="padding:7px 8px">'+eh(f.orcNum||'—')+'</td>'
+      +'<td style="padding:7px 8px">'+eh(f.orcNum||'—')+(f.tipo==='unificada'?' <span title="Fatura unificada: '+eh((f.docs||[]).join(', '))+'" style="font-size:9px;font-weight:800;color:#3949ab;border:1px solid #3949ab;border-radius:3px;padding:0 4px">+ADITIVOS</span>':'')+(f.tipo==='aditivo'?' <span style="font-size:9px;font-weight:800;color:#3949ab;border:1px solid #3949ab;border-radius:3px;padding:0 4px">ADITIVO</span>':'')+'</td>'
       +'<td style="padding:7px 8px;text-align:right;font-weight:700">R$ '+_fatMoeda(f.total)+'</td>'
       +'<td style="padding:7px 8px">'+_fatBr(f.vencimento)+'</td>'
       +'<td style="padding:7px 8px;white-space:nowrap;text-align:right">'
@@ -40588,10 +40714,13 @@ async function fatNovaPorNumero(){
     if(!o){ alert('Não foi possível ler o orçamento '+num+'.'); _fatRenderLista(); return; }
     var cs=o.dados&&o.dados.comercialStatus;
     if(cs!=='ganha' && !confirm('O orçamento '+num+' não está em Venda Ganha. Faturar mesmo assim?')){ _fatRenderLista(); return; }
-    var f=_fatDoOrcamento(o.form, o.dados, _dashValOrcCalc(o));
+    var _vO=_dashValOrcCalc(o);
+    var f=_fatDoOrcamento(o.form, o.dados, _vO);
     f.driveId=o.driveId||item.id;
-    f.numero=await _fatSugerirNumero(f.emissao);
-    _fatAtual=f; _fatRenderForm();
+    c.innerHTML='<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px">⏳ Conferindo se este evento tem aditivos…</div>';
+    var ctx=await _fatFamilia({form:o.form, dados:o.dados, valor:_vO, driveId:f.driveId});
+    if(ctx && ctx.inc.length){ _fatRenderEscolhaAditivos(ctx); return; }
+    await _fatSeguirCom(f);
   }catch(e){ alert('Erro ao buscar o orçamento: '+e.message); _fatRenderLista(); }
 }
 
