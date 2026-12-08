@@ -38737,11 +38737,19 @@ function dashFinRenderizar(){
     return true;
   });
 
-  // KPI base (sempre sobre todas, sem filtro de data/status para os cards globais)
-  var pagasTodas   = todas.filter(function(p){return p.status==='pago';});
-  var pendTodas    = todas.filter(function(p){return p.status==='pendente';});
-  var atrasTodas   = todas.filter(function(p){return p.status==='atrasado';});
-  var inadTodas    = todas.filter(function(p){return p.status==='inadimplente';});
+  // KPI base: respeita o PERÍODO (De/Até) escolhido. Antes os cards eram
+  // calculados sobre todas as parcelas, sem filtro de data — "A Receber"
+  // até 31/12/2026 trazia também as parcelas de 2027 (relato do Fabiano,
+  // dez/2026). O filtro de status continua valendo só para as listas.
+  var noPeriodo = todas.filter(function(p){
+    if(de  && p.data && p.data < de)  return false;
+    if(ate && p.data && p.data > ate)  return false;
+    return true;
+  });
+  var pagasTodas   = noPeriodo.filter(function(p){return p.status==='pago';});
+  var pendTodas    = noPeriodo.filter(function(p){return p.status==='pendente';});
+  var atrasTodas   = noPeriodo.filter(function(p){return p.status==='atrasado';});
+  var inadTodas    = noPeriodo.filter(function(p){return p.status==='inadimplente';});
   var totalPago    = pagasTodas.reduce(function(t,p){return t+p.valor;},0);
   var totalPend    = pendTodas.reduce(function(t,p){return t+p.valor;},0);
   var totalAtras   = atrasTodas.reduce(function(t,p){return t+p.valor;},0);
@@ -38850,7 +38858,7 @@ function dashFinRenderizar(){
       +'<label>🚫 Inadimplentes</label><span class="dkv" style="font-size:13px;color:#ef9a9a">'+fmt(totalInad)+'</span><span class="dksub">'+qtdInad+' parcela(s) · clique</span></div>'
     +'<div class="dk ciano" style="cursor:pointer" onclick="dashFinDrill(\'venc7d\',\'Vence em 7 dias\')">'
       +'<label>Vence em 7 dias</label><span class="dkv" style="font-size:13px;color:#80deea">'+fmt(vencSemana)+'</span><span class="dksub">'+venc7dLista.length+' parcela(s) · clique</span></div>'
-    +'<div class="dk roxo"><label>Total Geral</label><span class="dkv" style="font-size:13px">'+fmt(totalGeral)+'</span><span class="dksub">todas as parcelas</span></div>'
+    +'<div class="dk roxo"><label>Total Geral</label><span class="dkv" style="font-size:13px">'+fmt(totalGeral)+'</span><span class="dksub">'+((de||ate)?'no período':'todas as parcelas')+'</span></div>'
     +'<div class="dk azul"><label>% Recebido</label><span class="dkv">'+(totalGeral>0?Math.round(totalPago/totalGeral*100):0)+'%</span><span class="dksub">do total</span></div>'
     +'</div>';
 
