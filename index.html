@@ -3843,6 +3843,10 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
     <h4 style="color:#ab47bc">🎁 Cortesia / Patrocínio</h4>
     <div id="cortesia-corpo"></div>
   </div>
+  <div class="aprov-inline" id="fora-vendas-box" style="display:none;border-color:#546e7a">
+    <h4 style="color:#90a4ae">📊 Contabilização de vendas <span style="font-size:9px;font-weight:600;color:var(--text-dim)">— visível só para Gerência e Diretoria</span></h4>
+    <div id="fora-vendas-corpo"></div>
+  </div>
 
   <div class="com-panel" id="com-panel" style="display:none">
     <h4>🤝 Acompanhamento Comercial</h4>
@@ -8530,7 +8534,7 @@ async function _entrarNoSistema(email, perfil, opts){
   // Logística/Financeiro abertos por cima da tela inicial.
   try{ await _resetarEstadoOrcamento(); }catch(eReset){ console.warn('reset ao entrar:', eReset&&eReset.message); }
   _fecharTudoParaAbrirOrc();
-  usuarioAtual=u;aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';
+  usuarioAtual=u;aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';
   idleAtivar(); // Iniciar contador de logout automático por inatividade
   permCarregar();
   // Sempre repopula o campo Consultor a partir do documento público de nomes.
@@ -8638,7 +8642,7 @@ async function logout(forcado){
   _saindoDoSistema=true;
   try{ _sessaoPerdidaFechar(); }catch(eSp){}
   try{await fbAuth.signOut();}catch(e7){}
-  usuarioAtual=null;aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';snapshotAnterior=null;snapshotAprovado=null;finParcelas=[];finObs='';finImposto='cimp';finNumVenda='';descDiscriminarPDF=true;(function(){var _e=document.getElementById('chk-desc-discriminar');if(_e)_e.checked=true;})();arredDiscriminarPDF=false;(function(){var _e=document.getElementById('chk-arred-discriminar');if(_e)_e.checked=false;})();comExtAtiva=true;comExtPct=0;aditivoDe=null;(function(){try{renderComissaoExterna();renderAditivoInfo();}catch(e){}})();driveIdAtual=null;driveNumAtual=null;
+  usuarioAtual=null;aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';snapshotAnterior=null;snapshotAprovado=null;finParcelas=[];finObs='';finImposto='cimp';finNumVenda='';descDiscriminarPDF=true;(function(){var _e=document.getElementById('chk-desc-discriminar');if(_e)_e.checked=true;})();arredDiscriminarPDF=false;(function(){var _e=document.getElementById('chk-arred-discriminar');if(_e)_e.checked=false;})();comExtAtiva=true;comExtPct=0;aditivoDe=null;(function(){try{renderComissaoExterna();renderAditivoInfo();}catch(e){}})();driveIdAtual=null;driveNumAtual=null;
   _atualizarBtnClonar();
   // Limpa o formulário e fecha qualquer tela sobreposta — senão o próximo
   // login (ou a volta depois de uma queda de sessão) encontra o último
@@ -10718,6 +10722,7 @@ function getDadosCompletos(){
     cortesiaTipo:cortesiaTipo,
     cortesiaValor:cortesiaValor,
     cortesiaMotivo:cortesiaMotivo,
+    foraVendas:foraVendas, foraVendasMotivo:foraVendasMotivo, foraVendasPor:foraVendasPor, foraVendasEm:foraVendasEm,
     reprovMotivo:reprovMotivo,
     reprovDetalhe:reprovDetalhe,
     reprovPor:reprovPor,
@@ -11113,7 +11118,7 @@ async function _salvarNoDriveInterno(opts){
         driveStatus('Salvamento cancelado — o número não foi alterado.','err');
         return null;
       }
-      aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';
+      aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';
       comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';
       snapshotAnterior=null;snapshotAprovado=null;
       if(typeof _limparCamposComercialDOM==='function') _limparCamposComercialDOM();
@@ -11983,7 +11988,7 @@ function _aplicarDadosOrcamento(dados){
     if(!state[s].rows[state[s].ambAtiva])state[s].rows[state[s].ambAtiva]=[];
   });
   if(dados.form)setForm(dados.form);else setForm({});
-  aprovStatus=dados.aprovStatus||'rascunho';aprovHist=(dados.aprovHist||[]).slice();cortesiaAtiva=!!dados.cortesiaAtiva;cortesiaTipo=dados.cortesiaTipo||'patrocinio';cortesiaValor=parseFloat(dados.cortesiaValor)||0;cortesiaMotivo=dados.cortesiaMotivo||'';reprovMotivo=dados.reprovMotivo||'';reprovDetalhe=dados.reprovDetalhe||'';reprovPor=dados.reprovPor||'';reprovEm=dados.reprovEm||'';comercialStatus=dados.comercialStatus||'';comercialHist=(dados.comercialHist||[]).slice();contratoStatus=dados.contratoStatus||'';contratoHist=(dados.contratoHist||[]).slice();creditoStatus=dados.creditoStatus||'';creditoHist=(dados.creditoHist||[]).slice();montagemLiberacaoManual=!!dados.montagemLiberacaoManual;montagemLiberacaoManualHist=(dados.montagemLiberacaoManualHist||[]).slice();equipReservadoManual=!!dados.equipReservadoManual;atividades=(dados.atividades||[]).slice();followupData=dados.followupData||'';orcAtualGoogleAgenda=Object.assign({},dados.googleAgenda||{});anexosOrc=(dados.anexos||[]).map(function(a){return Object.assign({},a);});orcCriadoEmISO=dados.criadoEmISO||'';snapshotAnterior=dados.snapshotAnterior||null;snapshotAprovado=dados.snapshotAprovado||null;finParcelas=(dados.finParcelas||[]).map(function(p){return Object.assign({},p);});finObs=dados.finObs||'';finImposto=dados.finImposto||'cimp';finNumVenda=dados.finNumVenda||'';_bvStorage=parseFloat(dados.form&&dados.form['f-bv'])||0;
+  aprovStatus=dados.aprovStatus||'rascunho';aprovHist=(dados.aprovHist||[]).slice();cortesiaAtiva=!!dados.cortesiaAtiva;foraVendas=!!dados.foraVendas;foraVendasMotivo=dados.foraVendasMotivo||'';foraVendasPor=dados.foraVendasPor||'';foraVendasEm=dados.foraVendasEm||'';cortesiaTipo=dados.cortesiaTipo||'patrocinio';cortesiaValor=parseFloat(dados.cortesiaValor)||0;cortesiaMotivo=dados.cortesiaMotivo||'';reprovMotivo=dados.reprovMotivo||'';reprovDetalhe=dados.reprovDetalhe||'';reprovPor=dados.reprovPor||'';reprovEm=dados.reprovEm||'';comercialStatus=dados.comercialStatus||'';comercialHist=(dados.comercialHist||[]).slice();contratoStatus=dados.contratoStatus||'';contratoHist=(dados.contratoHist||[]).slice();creditoStatus=dados.creditoStatus||'';creditoHist=(dados.creditoHist||[]).slice();montagemLiberacaoManual=!!dados.montagemLiberacaoManual;montagemLiberacaoManualHist=(dados.montagemLiberacaoManualHist||[]).slice();equipReservadoManual=!!dados.equipReservadoManual;atividades=(dados.atividades||[]).slice();followupData=dados.followupData||'';orcAtualGoogleAgenda=Object.assign({},dados.googleAgenda||{});anexosOrc=(dados.anexos||[]).map(function(a){return Object.assign({},a);});orcCriadoEmISO=dados.criadoEmISO||'';snapshotAnterior=dados.snapshotAnterior||null;snapshotAprovado=dados.snapshotAprovado||null;finParcelas=(dados.finParcelas||[]).map(function(p){return Object.assign({},p);});finObs=dados.finObs||'';finImposto=dados.finImposto||'cimp';finNumVenda=dados.finNumVenda||'';_bvStorage=parseFloat(dados.form&&dados.form['f-bv'])||0;
   descDiscriminarPDF=(dados.descDiscriminarPDF!==undefined)?!!dados.descDiscriminarPDF:true;
   arredDiscriminarPDF=!!dados.arredDiscriminarPDF;
   (function(){var _e=document.getElementById('chk-arred-discriminar');if(_e)_e.checked=arredDiscriminarPDF;})();
@@ -12235,7 +12240,7 @@ function carregar(input){
         if(!state[s].rows[state[s].ambAtiva])state[s].rows[state[s].ambAtiva]=[];
       });
       setForm(data.form||{});
-      aprovStatus=data.aprovStatus||'rascunho';aprovHist=data.aprovHist||[];cortesiaAtiva=!!data.cortesiaAtiva;cortesiaTipo=data.cortesiaTipo||'patrocinio';cortesiaValor=parseFloat(data.cortesiaValor)||0;cortesiaMotivo=data.cortesiaMotivo||'';reprovMotivo=data.reprovMotivo||'';reprovDetalhe=data.reprovDetalhe||'';reprovPor=data.reprovPor||'';reprovEm=data.reprovEm||'';comercialStatus=data.comercialStatus||'';comercialHist=data.comercialHist||[];contratoStatus=data.contratoStatus||'';contratoHist=data.contratoHist||[];creditoStatus=data.creditoStatus||'';creditoHist=data.creditoHist||[];montagemLiberacaoManual=!!data.montagemLiberacaoManual;montagemLiberacaoManualHist=data.montagemLiberacaoManualHist||[];equipReservadoManual=!!data.equipReservadoManual;atividades=data.atividades||[];followupData=data.followupData||'';orcAtualGoogleAgenda=Object.assign({},data.googleAgenda||{});anexosOrc=(data.anexos||[]).map(function(a){return Object.assign({},a);});orcCriadoEmISO=data.criadoEmISO||'';snapshotAnterior=data.snapshotAnterior||null;snapshotAprovado=data.snapshotAprovado||null;finParcelas=data.finParcelas||[];finObs=data.finObs||'';finImposto=data.finImposto||'cimp';finNumVenda=data.finNumVenda||'';
+      aprovStatus=data.aprovStatus||'rascunho';aprovHist=data.aprovHist||[];cortesiaAtiva=!!data.cortesiaAtiva;foraVendas=!!data.foraVendas;foraVendasMotivo=data.foraVendasMotivo||'';foraVendasPor=data.foraVendasPor||'';foraVendasEm=data.foraVendasEm||'';cortesiaTipo=data.cortesiaTipo||'patrocinio';cortesiaValor=parseFloat(data.cortesiaValor)||0;cortesiaMotivo=data.cortesiaMotivo||'';reprovMotivo=data.reprovMotivo||'';reprovDetalhe=data.reprovDetalhe||'';reprovPor=data.reprovPor||'';reprovEm=data.reprovEm||'';comercialStatus=data.comercialStatus||'';comercialHist=data.comercialHist||[];contratoStatus=data.contratoStatus||'';contratoHist=data.contratoHist||[];creditoStatus=data.creditoStatus||'';creditoHist=data.creditoHist||[];montagemLiberacaoManual=!!data.montagemLiberacaoManual;montagemLiberacaoManualHist=data.montagemLiberacaoManualHist||[];equipReservadoManual=!!data.equipReservadoManual;atividades=data.atividades||[];followupData=data.followupData||'';orcAtualGoogleAgenda=Object.assign({},data.googleAgenda||{});anexosOrc=(data.anexos||[]).map(function(a){return Object.assign({},a);});orcCriadoEmISO=data.criadoEmISO||'';snapshotAnterior=data.snapshotAnterior||null;snapshotAprovado=data.snapshotAprovado||null;finParcelas=data.finParcelas||[];finObs=data.finObs||'';finImposto=data.finImposto||'cimp';finNumVenda=data.finNumVenda||'';
       descDiscriminarPDF=(data.descDiscriminarPDF!==undefined)?!!data.descDiscriminarPDF:true;
       var _chkDescDiscrLocal=document.getElementById('chk-desc-discriminar');if(_chkDescDiscrLocal)_chkDescDiscrLocal.checked=descDiscriminarPDF;
       _ultimoDEquipAuto=null;_ultimoDiasAuto=null;
@@ -12294,7 +12299,7 @@ async function limpar(){
   sv('orc-disp','—');
   driveIdAtual=null;driveNumAtual=null;
   _naoSalvo=false;
-  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';
+  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';
   comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';
   _limparCamposComercialDOM();
   _ultimoDEquipAuto=null;_ultimoDiasAuto=null;
@@ -12726,7 +12731,7 @@ async function clonarOrcamento(){
   _bvStorage=0;var bvEl=document.getElementById('f-bv');if(bvEl)bvEl.value=''; _clienteHistLista=[];var histEl=document.getElementById('f-cliente-hist-status');if(histEl)histEl.innerHTML='';
 
   // ── Zerar aprovações, funil e financeiro
-  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';
+  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';
   comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';
   _limparCamposComercialDOM();
   snapshotAnterior=null;
@@ -13562,17 +13567,19 @@ function avisosToggle(id){
 // para o mesmo orçamento em telas diferentes.
 function _valorOrcColuna(o){
   try{
-    var v=dashValOrc(o);
+    var v=dashValOrcReal(o);
+    // Gerência/Diretoria: selo de venda fora da contabilização.
+    var _selFv=(_orcForaVendas(o) && _foraVendasPodeVer())?' <span title="Não contabiliza em comissões, fechamentos e dashboards'+((o.dados&&o.dados.foraVendasMotivo)?' — '+eh(o.dados.foraVendasMotivo):'')+'" style="font-size:9px;font-weight:800;color:#90a4ae;border:1px solid #90a4ae;border-radius:3px;padding:0 4px;vertical-align:middle">🚫 fora das vendas</span>':'';
     var cort=0; try{ cort=dashValCortesia(o)||0; }catch(eC){}
     if(cort>0){
       // Com cortesia, a lista mostra o que entra de dinheiro; dentro do
       // orçamento aparece o valor cheio. O selo explica a diferença.
       var cheio=v+cort;
       return '<span title="Valor cheio '+fmt(cheio)+' − cortesia '+fmt(cort)+'">'+(v>0?fmt(v):'R$ 0,00')
-        +' <span style="font-size:9px;font-weight:700;color:#ab47bc;border:1px solid #ab47bc;border-radius:3px;padding:0 4px;vertical-align:middle">🎁 −'+fmt(cort)+'</span></span>';
+        +' <span style="font-size:9px;font-weight:700;color:#ab47bc;border:1px solid #ab47bc;border-radius:3px;padding:0 4px;vertical-align:middle">🎁 −'+fmt(cort)+'</span>'+_selFv+'</span>';
     }
-    if(!v || !isFinite(v)) return '<span style="color:var(--text-dim);font-weight:500">—</span>';
-    return fmt(v);
+    if(!v || !isFinite(v)) return '<span style="color:var(--text-dim);font-weight:500">—</span>'+_selFv;
+    return fmt(v)+_selFv;
   }catch(e){ return '<span style="color:var(--text-dim);font-weight:500">—</span>'; }
 }
 function _avisosValor(o){ return _valorOrcColuna(o); }
@@ -13730,7 +13737,7 @@ async function _resetarEstadoOrcamento(){
   var pgtoTipoReset=document.getElementById('f-pgto-tipo');if(pgtoTipoReset)pgtoTipoReset.value='padrao';
   sv('orc-disp','—');
   driveIdAtual=null;driveNumAtual=null;_naoSalvo=false;_versaoAtual=null;
-  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';
+  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';
   comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';
   _limparCamposComercialDOM();
   _ultimoDEquipAuto=null;_ultimoDiasAuto=null;
@@ -16940,6 +16947,67 @@ function _cortesiaValorCheio(){
 
 // Tarja no topo: quem abre o orçamento precisa saber que ele é cortesia
 // antes de olhar qualquer número — senão lê o total como faturamento.
+
+/* ══════════════════════════════════════════════════════════════════════════
+   VENDA FORA DA CONTABILIZAÇÃO (comissões, fechamentos e dashboards)
+   ──────────────────────────────────────────────────────────────────────────
+   "temos vendas em que o serviço é realizado por terceiros (lançado em Custos
+   Extra) — no 20266824/1 a margem ficou muito baixa e não será contabilizado
+   para pagamento de comissões. Crie uma opção que somente o gerente
+   comercial e diretores possam visualizar para marcar orçamentos que não
+   serão contabilizados para comissões e nos fechamentos e dashboards".
+
+   • Marcação no orçamento (quadro "📊 Contabilização de vendas"): só
+     Administrador, Gerente Comercial e Diretores veem e marcam; fica
+     gravado quem marcou, quando e o motivo.
+   • O orçamento continua igual para o cliente, a OS, o contrato, a fatura e
+     o financeiro (o dinheiro entra normalmente).
+   • Sai das contas de venda: Dashboard Comercial, Metas (e a comissão que
+     sai delas), Resultados do mês (fechamento), Apresentação de resultados,
+     Curva ABC, Relatórios e os totais do funil. Some da contagem e do valor.
+   ══════════════════════════════════════════════════════════════════════════ */
+var foraVendas=false, foraVendasMotivo='', foraVendasPor='', foraVendasEm='';
+function _orcForaVendas(o){ return !!(o && o.dados && o.dados.foraVendas); }
+function _dashDadosVendas(){ return (_dashDados||[]).filter(function(o){ return !_orcForaVendas(o); }); }
+function _foraVendasPodeVer(){ return !!usuarioAtual && ['adm','gerente','diretor'].indexOf(usuarioAtual.nivel)>=0; }
+function renderForaVendas(){
+  var box=document.getElementById('fora-vendas-box');
+  var el=document.getElementById('fora-vendas-corpo');
+  if(!box||!el) return;
+  var ver=_foraVendasPodeVer() && aprovStatus!=='rascunho';
+  box.style.display=ver?'block':'none';
+  if(!ver) return;
+  var pode=ver && !(typeof _modoLeitura!=='undefined' && _modoLeitura);
+  if(!foraVendas){
+    el.innerHTML='<p style="font-size:10.5px;color:var(--text-muted);margin:0 0 8px">Para vendas que <b>não devem contar</b> para comissão, fechamento e dashboards de venda — por exemplo, serviço feito por terceiros com margem muito baixa. '
+      +'O orçamento, a OS, o contrato, a fatura e o financeiro continuam iguais. <i>Só a Gerência e a Diretoria veem este quadro.</i></p>'
+      +(pode?'<button class="acao-btn" style="background:#37474f" onclick="foraVendasMarcar()">📊 Não contabilizar esta venda</button>':'');
+    return;
+  }
+  el.innerHTML='<div style="background:rgba(84,110,122,.16);border:1px solid #546e7a;border-left:5px solid #546e7a;border-radius:6px;padding:9px 12px;margin-bottom:8px">'
+    +'<div style="font-size:12px;font-weight:900;color:var(--text)">🚫 Fora das comissões, fechamentos e dashboards de venda</div>'
+    +'<div style="font-size:10.5px;color:var(--text-muted);margin-top:3px">Marcado'+(foraVendasPor?' por <b>'+eh(foraVendasPor)+'</b>':'')+(foraVendasEm?' em '+eh(_fmtDataBr(new Date(foraVendasEm))):'')+'. Continua normal no financeiro, contrato, OS e fatura.</div></div>'
+    +(pode?'<div style="display:flex;gap:9px;align-items:flex-end;flex-wrap:wrap">'
+      +'<div style="flex:1;min-width:220px"><label style="font-size:9px">Motivo</label><br><input type="text" id="fora-vendas-motivo" value="'+eh(foraVendasMotivo)+'" placeholder="Ex: serviço de terceiros, margem baixa" oninput="foraVendasMotivo=this.value;marcarAlterado()" style="font-size:11px;padding:4px 6px;width:100%"></div>'
+      +'<button class="acao-btn" style="background:var(--surface-3)" onclick="foraVendasDesfazer()">Voltar a contabilizar</button></div>'
+      :(foraVendasMotivo?'<div style="font-size:10.5px">Motivo: '+eh(foraVendasMotivo)+'</div>':''));
+}
+function foraVendasMarcar(){
+  if(!_foraVendasPodeVer()){ alert('Só Gerência e Diretoria podem marcar.'); return; }
+  var mot=prompt('Esta venda NÃO vai contar para comissão, fechamento e dashboards de venda.\n\nO orçamento, a OS, o contrato, a fatura e o financeiro continuam iguais.\n\nMotivo (ex.: serviço de terceiros, margem baixa):', foraVendasMotivo||'');
+  if(mot===null) return;
+  foraVendas=true; foraVendasMotivo=String(mot).trim();
+  foraVendasPor=(usuarioAtual&&usuarioAtual.nome)||''; foraVendasEm=new Date().toISOString();
+  marcarAlterado(); renderForaVendas();
+  _toastMostrar('📊 Venda marcada para não contabilizar.','Salve o orçamento para valer nos dashboards e comissões.',7000);
+}
+function foraVendasDesfazer(){
+  if(!_foraVendasPodeVer()) return;
+  if(!confirm('Voltar a contabilizar esta venda em comissões, fechamentos e dashboards?')) return;
+  foraVendas=false; foraVendasMotivo=''; foraVendasPor=''; foraVendasEm='';
+  marcarAlterado(); renderForaVendas();
+}
+
 function renderCortesiaFaixa(){
   var el=document.getElementById('cortesia-faixa');
   if(!el) return;
@@ -16959,6 +17027,7 @@ function renderCortesiaFaixa(){
 }
 
 function renderCortesia(){
+  try{ renderForaVendas(); }catch(eFv){}
   var box=document.getElementById('cortesia-box');
   var el=document.getElementById('cortesia-corpo');
   if(!box||!el) return;
@@ -20469,7 +20538,7 @@ function _fkPropostasEsfriando(baseOrc, hoje){
 
 function _fkCardHtml(o, hoje){
   var f = o.form || {};
-  var val = dashValOrc(o);
+  var val = dashValOrcReal(o);
   var driveId = o.driveId || '';
   var dataEv = f['f-dia'] ? fD(f['f-dia']) : null;
   var cs = (o.dados && o.dados.comercialStatus) || '';
@@ -20631,7 +20700,7 @@ function _fkEtapaItens(){
         var f=o.form||{};
         return {tipo:'orc', id:o.driveId, num:f['f-num']||'—', cliente:f['f-cliente']||'—',
                 evento:f['f-nome-evento']||'', consultor:f['f-cons']||'', dataEvento:f['f-dia']||'',
-                valor:dashValOrc(o), dias:_fkDiasNaEtapa(o,false),
+                valor:dashValOrcReal(o), dias:_fkDiasNaEtapa(o,false),
                 followup:(o.dados&&o.dados.followupData)||'', obj:o};
       });
   }
@@ -22935,6 +23004,7 @@ function relGetDt(o,campo){
 function relFiltrarPorData(de,ate,campo){
   var tipoDt=campo||((document.getElementById('rf-tipo-data')||{}).value||'f-data');
   return _relDados.filter(function(o){
+    if(_orcForaVendas(o)) return false;
     var dt=relGetDt(o,tipoDt);
     if(de||ate){if(!dt) return false;if(de&&dt<de) return false;if(ate&&dt>ate) return false;}
     return true;
@@ -23827,7 +23897,7 @@ function dashFiltrar(){
   var cons = document.getElementById('dash-cons').value;
   var funil = document.getElementById('dash-funil') ? document.getElementById('dash-funil').value : '';
   var tipoDt=(document.getElementById('dash-tipo-data')||{}).value||'f-data';
-  return _dashDados.filter(function(o){
+  return _dashDadosVendas().filter(function(o){
     var dt='';
     if(tipoDt==='f-dia') dt=o.form&&o.form['f-dia']||'';
     else if(tipoDt==='fechamento') dt=_dataFechamentoOrc(o);
@@ -23874,7 +23944,15 @@ function _dashValBruto(o){
    uma vez só das metas, da Curva ABC, dos dashboards, da comissão e do
    contas a receber, sem cada um deles precisar saber que cortesia
    existe.                                                                */
+// Valor que CONTA COMO VENDA (metas, comissão, dashboards, fechamento).
+// Venda marcada "não contabilizar" vale zero aqui.
 function dashValOrc(o){
+  if(_orcForaVendas(o)) return 0;
+  return dashValOrcReal(o);
+}
+// Valor do orçamento como ele é (telas operacionais: listas, histórico do
+// cliente, funil de trabalho) — não some por estar fora das vendas.
+function dashValOrcReal(o){
   var cheio=_dashValOrcCalc(o);
   var cort=dashValCortesia(o);
   return Math.max(0, cheio-cort);
@@ -24813,7 +24891,7 @@ function _apresDados(ano, mes){
   var hoje=new Date(); var hojeISO=hoje.toISOString().split('T')[0];
 
   // ── Vendas ganhas do sistema ───────────────────────────────────────────
-  var ganhas=(_dashDados||[]).filter(function(o){ return (o.dados&&o.dados.comercialStatus)==='ganha'; });
+  var ganhas=_dashDadosVendas().filter(function(o){ return (o.dados&&o.dados.comercialStatus)==='ganha'; });
   var fatMes=[0,0,0,0,0,0,0,0,0,0,0,0], evMes=[0,0,0,0,0,0,0,0,0,0,0,0];
   var ganhasAno=[], ticketTodas=[];
   ganhas.forEach(function(o){
@@ -24935,7 +25013,7 @@ function _apresDados(ano, mes){
 
   // ── Funil comercial (orçamentos validados criados do mês de fechamento até hoje) ──
   var iniFunil=String(ano)+'-'+((mes<10?'0':'')+mes)+'-01';
-  var validados=(_dashDados||[]).filter(function(o){
+  var validados=_dashDadosVendas().filter(function(o){
     if(o.st!=='aprovado' && ((o.dados&&o.dados.aprovStatus)||'')!=='aprovado') return false;
     var dc=(o.form&&o.form['f-data'])||'';
     return dc>=iniFunil;
@@ -26553,7 +26631,7 @@ function metasRenderizarAba(aba){
   var ano=metasAnoAtual();
   _metasGarantirAno(ano);
   var d=_metasDados[ano];
-  var ganhosTodos=_dashDados.filter(function(o){return (o.dados&&o.dados.comercialStatus)==='ganha';});
+  var ganhosTodos=_dashDadosVendas().filter(function(o){return (o.dados&&o.dados.comercialStatus)==='ganha';});
 
   if(aba==='geral'){
     metasRenderizarPctGrid('meta-geral-pct-grid','meta-geral-pct-soma',d.geral,'meta-geral-pct-inp');
@@ -27048,7 +27126,7 @@ function resultadosRenderizar(){
 function _resultadosMontarHTML(ano,mm){
   _metasGarantirAno(ano);
   var d=_metasDados[ano];
-  var ganhosTodos=_dashDados.filter(function(o){return (o.dados&&o.dados.comercialStatus)==='ganha';});
+  var ganhosTodos=_dashDadosVendas().filter(function(o){return (o.dados&&o.dados.comercialStatus)==='ganha';});
   var mesNum=parseInt(mm,10);
   var mesNome=MESES_NOMES[mesNum-1];
 
@@ -32401,7 +32479,7 @@ function abcDados(){
   var cons=(document.getElementById('abc-cons')||{}).value||'';
   var quando=_abcQuando(), hoje=_abcHoje();
   var out=[];
-  (_dashDados||[]).forEach(function(o){
+  _dashDadosVendas().forEach(function(o){
     if(((o.dados&&o.dados.comercialStatus)||'')!=='ganha') return;
     var f=o.form||{};
     var dia=f['f-dia']||'';
@@ -34286,7 +34364,7 @@ function _cliResumo(orcs){
     else if(cs==='perdida') perdidas.push(o);
     else abertas.push(o);
   });
-  function soma(l){ return l.reduce(function(t,o){ return t+dashValOrc(o); },0); }
+  function soma(l){ return l.reduce(function(t,o){ return t+dashValOrcReal(o); },0); }
   var datasGanhas=ganhas.map(function(o){ return (o.form&&o.form['f-dia'])||''; }).filter(Boolean).sort();
   var ultima=datasGanhas.length?datasGanhas[datasGanhas.length-1]:'';
   var dias=ultima?Math.round((new Date(hoje)-new Date(ultima))/864e5):null;
@@ -34430,7 +34508,7 @@ function _cliHistTabela(orcs){
         +'<td style="padding:5px 7px;font-weight:600">'+eh(nome)+'</td>'
         +'<td style="padding:5px 7px;color:var(--text-dim)">'+eh(f['f-cons']||'—')+'</td>'
         +'<td style="padding:5px 7px"><span style="display:inline-block;padding:1px 7px;border-radius:9px;font-size:9.5px;font-weight:800;background:'+si.bg+';color:'+(si.tx||'#fff')+'">'+eh(si.label)+'</span></td>'
-        +'<td style="padding:5px 7px;text-align:right;font-weight:800">'+fmt(dashValOrc(o))+'</td>'
+        +'<td style="padding:5px 7px;text-align:right;font-weight:800">'+fmt(dashValOrcReal(o))+'</td>'
         +'</tr>';
     }).join('')+'</tbody></table></div>';
 }
@@ -34788,7 +34866,7 @@ function clienteHistoricoBuscar(docDig,docFormatado){
           data:(d.form&&d.form['f-data'])||'',
           status:d.aprovStatus||'rascunho',
           comercial:d.comercialStatus||'',
-          valor:dashValOrc({form:d.form,dados:d})
+          valor:dashValOrcReal({form:d.form,dados:d})
         });
       });
       lista.sort(function(a,b){return (b.data||'')>(a.data||'')?1:-1;});
@@ -35036,7 +35114,7 @@ async function eventoHistoricoAbrir(idx){
         num:form['f-num']||'—', cliente:form['f-cliente']||'—', cons:form['f-cons']||'',
         data:form['f-dia']||form['f-data']||'',
         status:d.aprovStatus||'rascunho', comercial:d.comercialStatus||'',
-        valor:(typeof dashValOrc==='function')?dashValOrc({form:form,dados:d}):0
+        valor:(typeof dashValOrcReal==='function')?dashValOrcReal({form:form,dados:d}):0
       });
     });
     lista.sort(function(a,b){return (b.data||'')>(a.data||'')?1:-1;});
@@ -37297,7 +37375,7 @@ async function _transferBuscarOrcamentos(consultorNome, situacao){
         evento: f['f-nome-evento'] || '',
         consultorAtual: f['f-cons'] || '',
         status: d.aprovStatus || 'rascunho',
-        valor: dashValOrc({form:f, dados:d})
+        valor: dashValOrcReal({form:f, dados:d})
       });
     });
   }catch(e){ console.warn('_transferBuscarOrcamentos:', e); }
