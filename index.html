@@ -30390,6 +30390,7 @@ function escRenderFaltam(){
       +'<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:5px">'
         +'<div style="font-size:11px;font-weight:900;color:#ef5350">⚠️ '+_escForaDeData.length+' etapa(s) fora da data do orçamento'
         +(ordem.length<_escForaDeData.length?' <span style="font-weight:600;color:var(--text-muted)">em '+ordem.length+' evento(s)</span>':'')+'</div>'
+        +(_escPodeEditar()?'<button class="btn btn-r btn-sm" onclick="escResolverForaDeData()" title="Remove as vazias, move as que têm dia livre e mantém como registro as que têm equipe">🛠️ Resolver todas</button> ':'')
         +((limpaveis&&_escPodeEditar())?'<button class="btn btn-b btn-sm" onclick="escLimparDuplicadas()" title="Remove só as que já existem no dia certo e estão sem equipe, sem veículo e sem observação">🧹 Limpar '+limpaveis+' duplicada(s) vazia(s)</button>':'')
       +'</div>'
       +ordem.slice(0,MAXG).map(function(k){
@@ -30548,6 +30549,76 @@ async function escLimparDuplicadas(){
   _toastMostrar('🧹 '+n+' etapa(s) duplicada(s) removida(s).','',6000);
 }
 
+
+/* ── Resolver todas as etapas fora da data ─────────────────────────────────
+   Pedido: "corrija todos esses erros" (aviso com 60 etapas em 33 eventos).
+   A maior parte eram cards de OPERAÇÃO criados antes da regra "operação só
+   existe quando há técnico no orçamento" — o orçamento não tem mais essa
+   fase. O botão resolve cada caso sem perder trabalho:
+   • etapa VAZIA (sem equipe, veículo, observação ou horário digitado) que
+     não tem mais lugar → removida (marcada, para a sincronização não
+     recriar);
+   • movida à mão com o dia certo livre → vai para o dia que o orçamento diz;
+   • etapa COM equipe ou algo preenchido que não tem mais lugar → fica onde
+     está, como registro do que foi feito, e sai do aviso ("conferida").
+   Se o orçamento mudar de novo e a etapa voltar a divergir por outro
+   motivo, o aviso volta. */
+function _escDivergenciaConferida(c, motivo){ return !!(c && c.divergenciaOk && c.divergenciaOk===motivo); }
+async function escResolverForaDeData(){
+  if(_escBloqueado()) return;
+  var lista=(_escForaDeData||[]).slice();
+  if(!lista.length){ alert('Não há etapas fora da data.'); return; }
+  var plano={remover:[], mover:[], conferir:[]};
+  lista.forEach(function(x){
+    var vazio=_escCardVazio(x.c);
+    if(x.motivo==='movida à mão' && x.destino){
+      var dest='';
+      x.destino.split(', ').some(function(d){
+        if(!_escMeses[d.substring(0,7)]) return false;
+        var ja=escCards(d).some(function(o){ return o!==x.c && o.tipo===x.c.tipo && ((x.c.orcNum&&o.orcNum===x.c.orcNum)||(x.c.driveId&&o.driveId===x.c.driveId)); });
+        if(!ja){ dest=d; return true; }
+        return false;
+      });
+      if(dest){ plano.mover.push({x:x,dest:dest}); return; }
+    }
+    if(vazio) plano.remover.push(x); else plano.conferir.push(x);
+  });
+  if(!confirm('Resolver as '+lista.length+' etapa(s) fora da data?\n\n'
+    +'• '+plano.remover.length+' vazia(s) (sem equipe, veículo nem observação) serão REMOVIDAS\n'
+    +'• '+plano.mover.length+' serão MOVIDAS para o dia que o orçamento diz\n'
+    +'• '+plano.conferir.length+' com equipe ou algo preenchido FICAM onde estão, como registro, e saem do aviso\n\n'
+    +'Nenhuma etapa com equipe escalada é apagada.')) return;
+  var rm=0, mv=0, cf=0;
+  plano.remover.forEach(function(x){
+    var l=escCards(x.dia), i=l.indexOf(x.c);
+    if(i<0){ for(var k=0;k<l.length;k++) if(l[k].id===x.c.id) i=k; }
+    if(i<0) return;
+    _escMarcarRemovido(x.dia, x.c);
+    l.splice(i,1); _escMarcarSujo(x.dia); rm++;
+  });
+  plano.mover.forEach(function(p){
+    var l=escCards(p.x.dia), i=l.indexOf(p.x.c);
+    if(i<0) return;
+    l.splice(i,1);
+    p.x.c.editadoEm=new Date().toLocaleString('pt-BR');
+    p.x.c.realinhadaEm=p.x.dia;
+    delete p.x.c.movidoManual;
+    escCards(p.dest).push(p.x.c);
+    _escMarcarSujo(p.x.dia); _escMarcarSujo(p.dest); mv++;
+  });
+  plano.conferir.forEach(function(x){
+    x.c.divergenciaOk=x.motivo;
+    x.c.divergenciaOkPor=(usuarioAtual&&usuarioAtual.nome)||'';
+    x.c.divergenciaOkEm=new Date().toLocaleString('pt-BR');
+    _escMarcarSujo(x.dia); cf++;
+  });
+  await escSalvar(true);
+  _escForaDeData=[];
+  _escAtualizarSub();
+  escRenderizar();
+  _toastMostrar('🛠️ Etapas resolvidas: '+rm+' removida(s), '+mv+' movida(s), '+cf+' mantida(s) como registro.','',8000);
+}
+
 function _escRealinharDatas(itens){
   var movidas=0;
   _escForaDeData=[];
@@ -30561,16 +30632,19 @@ function _escRealinharDatas(itens){
         if(!it){
           // O orçamento saiu da Agenda (deixou de ser Venda Ganha, ou perdeu
           // a data). Não apagamos: pode haver equipe escalada nele.
+          if(_escDivergenciaConferida(c,'sem evento na Agenda')) return;
           _escForaDeData.push({dia:dia, c:c, motivo:'sem evento na Agenda', destino:''});
           return;
         }
         var dias=_escDiasDaEtapa(it, c.tipo);
         if(!dias.length){
+          if(_escDivergenciaConferida(c,'o orçamento não tem mais esta fase')) return;
           _escForaDeData.push({dia:dia, c:c, motivo:'o orçamento não tem mais esta fase', destino:''});
           return;
         }
         if(dias.indexOf(dia)>=0) return;                 // já está no lugar certo
         if(c.movidoManual){
+          if(_escDivergenciaConferida(c,'movida à mão')) return;
           _escForaDeData.push({dia:dia, c:c, motivo:'movida à mão', destino:dias.join(', ')});
           return;
         }
@@ -30582,6 +30656,7 @@ function _escRealinharDatas(itens){
           if(!_escCardDaOrigem(escCards(dias[k]), c.tipo, it.o)){ destino=dias[k]; break; }
         }
         if(!destino){
+          if(_escDivergenciaConferida(c,'já existe esta etapa no dia certo')) return;
           _escForaDeData.push({dia:dia, c:c, motivo:'já existe esta etapa no dia certo', destino:dias.join(', ')});
           return;
         }
