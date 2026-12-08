@@ -31472,6 +31472,62 @@ function escAtualizarConflitos(){
 
 var ESC_CORES=['#607d8b','#8e24aa','#43a047','#f9a825','#1e88e5','#e91e63','#6d4c41','#00897b'];
 
+/* ── Mais de uma função por colaborador ─────────────────────────────────────
+   "alguns técnicos atuam em mais de uma área (áudio e luz, vídeo e áudio):
+   quero ter opções para cadastrar mais funções". Cada colaborador tem a
+   lista p.funcoes; p.funcao continua existindo (as funções juntas por " / ")
+   para tudo que já lia esse campo — a lista de escalar, por exemplo. */
+var ESC_FUNCOES_PADRAO=['Coordenador de montagem','Técnico de áudio','Técnico de vídeo','Técnico de iluminação',
+  'Técnico audiovisual','Técnico de LED','Operador de câmera','Auxiliar de montagem','Carregador','Motorista'];
+function _escFuncoesDe(p){
+  if(!p) return [];
+  if(Array.isArray(p.funcoes)) return p.funcoes.filter(function(x){ return String(x||'').trim(); });
+  return String(p.funcao||'').split(/\s*\/\s*/).map(function(x){ return x.trim(); }).filter(Boolean);
+}
+function _escFuncoesConhecidas(){
+  var vistos={}, out=[];
+  ESC_FUNCOES_PADRAO.concat.apply(ESC_FUNCOES_PADRAO, ESC_EQUIPE.map(_escFuncoesDe)).forEach(function(f){
+    var k=f.toLowerCase(); if(!vistos[k]){ vistos[k]=1; out.push(f); }
+  });
+  return out.sort(function(a,b){ return a.localeCompare(b,'pt-BR'); });
+}
+function _escFuncoesGravar(i, lista){
+  var p=ESC_EQUIPE[i]; if(!p) return;
+  p.funcoes=lista;
+  p.funcao=lista.join(' / ');
+  clearTimeout(_escCadTimer);
+  escSalvarCadastro('equipe');
+  escRenderCadastros();
+}
+function escFuncAdd(i, valor){
+  if(!_escPodeCadastrar()) return;
+  var v=String(valor||'').trim();
+  if(!v) return;
+  var atual=_escFuncoesDe(ESC_EQUIPE[i]);
+  if(atual.some(function(x){ return x.toLowerCase()===v.toLowerCase(); })){ escRenderCadastros(); return; }
+  atual.push(v);
+  _escFuncoesGravar(i, atual);
+  setTimeout(function(){ var el=document.getElementById('esc-func-in-'+i); if(el) el.focus(); },30);
+}
+function escFuncRem(i, k){
+  if(!_escPodeCadastrar()) return;
+  var atual=_escFuncoesDe(ESC_EQUIPE[i]);
+  atual.splice(k,1);
+  _escFuncoesGravar(i, atual);
+}
+function _escFuncoesHtml(p, i){
+  var fs=_escFuncoesDe(p);
+  return '<div style="flex:1.8;min-width:0;display:flex;flex-wrap:wrap;gap:3px;align-items:center;border:1px solid var(--border);border-radius:4px;padding:2px 3px;background:var(--surface)">'
+    +fs.map(function(f,k){
+      return '<span style="display:inline-flex;align-items:center;gap:3px;background:var(--surface-3);border:1px solid var(--border-strong,#999);border-radius:10px;padding:1px 7px;font-size:10.5px;white-space:nowrap">'+eh(f)
+        +'<span onclick="escFuncRem('+i+','+k+')" title="Tirar esta função" style="cursor:pointer;color:#e57373;font-weight:900">×</span></span>';
+    }).join('')
+    +'<input list="esc-funcoes-lista" id="esc-func-in-'+i+'" placeholder="'+(fs.length?'+ função':'Função')+'" '
+      +'onkeydown="if(event.key===\'Enter\'){event.preventDefault();escFuncAdd('+i+',this.value);}" onchange="escFuncAdd('+i+',this.value)" '
+      +'title="Escolha da lista ou digite uma nova e tecle Enter" style="flex:1;min-width:80px;font-size:11px;padding:3px 4px;border:none;background:transparent;color:var(--text)">'
+    +'</div>';
+}
+
 function escRenderCadastros(){
   var e=document.getElementById('esc-cad-equipe');
   if(e){
@@ -31479,11 +31535,15 @@ function escRenderCadastros(){
       return '<div style="display:flex;gap:5px;align-items:center;margin-bottom:5px;opacity:'+(_escAtivo(p)?1:.45)+'">'
         +'<input type="color" value="'+eh(p.cor||'#607d8b')+'" onchange="escCadSet(\'equipe\','+i+',\'cor\',this.value)" title="Cor do chip na escala" style="width:30px;height:28px;padding:1px;border-radius:4px">'
         +'<input value="'+eh(p.nome)+'" oninput="escCadSet(\'equipe\','+i+',\'nome\',this.value)" placeholder="Nome" style="flex:2;min-width:0;font-size:11px;padding:5px 6px">'
-        +'<input value="'+eh(p.funcao||'')+'" oninput="escCadSet(\'equipe\','+i+',\'funcao\',this.value)" placeholder="Função" style="flex:1.4;min-width:0;font-size:11px;padding:5px 6px">'
+        +_escFuncoesHtml(p,i)
         +'<label style="font-size:9px;color:var(--text-dim);display:flex;align-items:center;gap:3px;white-space:nowrap"><input type="checkbox"'+(_escAtivo(p)?' checked':'')+' onchange="escCadSet(\'equipe\','+i+',\'ativo\',this.checked)"> ativo</label>'
         +'<span onclick="escCadExcluir(\'equipe\','+i+')" title="Excluir do cadastro" style="cursor:pointer;color:#ff8a8a;font-weight:900">✕</span>'
         +'</div>';
     }).join(''):'<div style="font-size:11px;color:var(--text-muted)">Nenhum colaborador cadastrado.</div>';
+    // Sugestões para o campo de função (padrão + as já usadas na equipe).
+    var dl=document.getElementById('esc-funcoes-lista');
+    if(!dl){ dl=document.createElement('datalist'); dl.id='esc-funcoes-lista'; document.body.appendChild(dl); }
+    dl.innerHTML=_escFuncoesConhecidas().map(function(f){ return '<option value="'+eh(f)+'">'; }).join('');
   }
   var f=document.getElementById('esc-cad-frota');
   if(f){
@@ -31513,7 +31573,7 @@ function escCadSet(qual,i,campo,valor){
 
 function escCadNovo(qual){
   if(_escCadBloqueado()) return;
-  if(qual==='equipe') ESC_EQUIPE.push({id:uid(), nome:'', funcao:'', cor:ESC_CORES[ESC_EQUIPE.length%ESC_CORES.length], ativo:true});
+  if(qual==='equipe') ESC_EQUIPE.push({id:uid(), nome:'', funcao:'', funcoes:[], cor:ESC_CORES[ESC_EQUIPE.length%ESC_CORES.length], ativo:true});
   else ESC_FROTA.push({id:uid(), nome:'', placa:'', ativo:true});
   escRenderCadastros();
   escSalvarCadastro(qual);
