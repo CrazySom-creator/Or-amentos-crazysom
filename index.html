@@ -5414,7 +5414,9 @@ function calcDiariasAuto(){
     });
     if(state.logistica&&state.logistica.rows){
       Object.values(state.logistica.rows).forEach(function(arr){
-        arr.forEach(function(r){ r.diaria=1; });
+        // Logística: diária manual (ex.: montagem em 2 dias) não é mais
+        // zerada para 1 quando as datas mudam.
+        arr.forEach(function(r){ if(r.diaria_auto!==false) r.diaria=1; });
       });
     }
     if(state.servico&&state.servico.rows){
@@ -9988,7 +9990,7 @@ function renderAmbContent(s){
     +'<div class="stot"><span id="rot-tot-'+s+'">Total '+(SEC_LBL[s]||s)+':</span> <b id="tot-'+s+'">R$ 0,00</b> | c/Imp: <b id="tot-'+s+'-imp">R$ 0,00</b></div>'
     +'<div id="subtot-amb-'+s+'" style="display:none;background:#e8f4fd;border:1px solid #90caf9;border-radius:4px;padding:5px 10px;margin-top:5px;font-size:11px;color:#1565c0;font-weight:700"></div>';
   var thead=s==='logistica'
-    ?'<tr><th style="width:44px"></th><th>Qtd</th><th colspan="2">Descrição</th><th>Valor Unit.</th><th>Total</th><th>c/Imp</th><th></th></tr>'
+    ?'<tr><th style="width:44px"></th><th>Qtd</th><th>Descrição</th><th title="Quantas diárias cada pessoa/serviço faz — ex.: montagem em 2 dias">Diárias</th><th>Valor Unit.</th><th>Total</th><th>c/Imp</th><th></th></tr>'
     :'<tr><th style="width:44px"></th><th>Qtd</th><th>Descrição</th><th>Diária</th><th>Valor Unit.</th><th>Total</th><th>c/Imp</th><th></th></tr>';
   el.innerHTML='<table class="it" id="tbl-'+s+'"><thead>'+thead+'</thead><tbody id="tbody-'+s+'"></tbody></table>'+addBar;
   setTimeout(function(){
@@ -10409,7 +10411,9 @@ function renderRows(s){
         +'<td><button class="bdel" onclick="delRow(\''+s+'\',\''+aid+'\',\''+r.id+'\')">✕</button></td>';
     }else if(s==='logistica'){
       tr.innerHTML=mv+'<td><input type="number" value="'+r.qty+'" min="1" style="width:46px" onchange="updRow(\''+s+'\',\''+aid+'\',\''+r.id+'\',\'qty\',this.value)"></td>'
-        +'<td colspan="2">'+(r.custom?'<input type="text" value="'+eh(r.name)+'" placeholder="Nome" style="min-width:220px" onchange="updRow(\''+s+'\',\''+aid+'\',\''+r.id+'\',\'name\',this.value)"><span class="ctag">CUSTOM</span>':(_rowSinaleiraBadge(r)+'<span>'+r.name+'</span>'))+'</td>'
+        +'<td>'+(r.custom?'<input type="text" value="'+eh(r.name)+'" placeholder="Nome" style="min-width:220px" onchange="updRow(\''+s+'\',\''+aid+'\',\''+r.id+'\',\'name\',this.value)"><span class="ctag">CUSTOM</span>':(_rowSinaleiraBadge(r)+'<span>'+r.name+'</span>'))+'</td>'
+        // Diárias da logística (montagem/desmontagem em mais de um dia etc.).
+        +'<td><input type="number" value="'+(r.diaria||1)+'" min="0.5" step="0.5" title="Diárias — ex.: montagem em 2 dias = 2" style="width:54px'+((r.diaria||1)!==1?';border-color:#1565c0;font-weight:800;color:#1565c0':'')+'" onchange="updRow(\''+s+'\',\''+aid+'\',\''+r.id+'\',\'diaria\',this.value)"></td>'
         +'<td><input type="number" value="'+r.val+'" min="0" step="0.01" style="width:76px" onchange="updRow(\''+s+'\',\''+aid+'\',\''+r.id+'\',\'val\',this.value)"></td>'
         +'<td style="font-weight:700">'+fmt(tot)+'</td><td style="color:var(--text-muted);font-size:10px">'+fmt(tot*(1+IMP))+'</td>'
         +'<td><button class="bdel" onclick="delRow(\''+s+'\',\''+aid+'\',\''+r.id+'\')">✕</button></td>';
