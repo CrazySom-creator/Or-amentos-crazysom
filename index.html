@@ -9782,16 +9782,62 @@ function renderAmbBar(s){
     }else{bar.appendChild(btn);}
   });
   var ab=document.createElement('button');ab.className='abtn-add';ab.textContent='+ Ambiente';ab.addEventListener('click',function(){addAmb(s);});bar.appendChild(ab);
+  // ⧉ Clonar: copia o ambiente aberto com todos os itens (evita retrabalho
+  // quando vários ambientes levam o mesmo equipamento).
+  var cb=document.createElement('button');cb.className='abtn-add';cb.textContent='⧉ Clonar ambiente';
+  cb.title='Cria um novo ambiente com os mesmos itens, quantidades e valores do ambiente aberto';
+  cb.addEventListener('click',function(){clonarAmb(s);});bar.appendChild(cb);
   var ativo=st.ambientes.find(function(a){return a.id===st.ambAtiva;});
-  if(ativo&&ativo.id!=='default'){
+  // Todos os ambientes têm nome editável — inclusive o "Geral" (pedido:
+  // "quero que o ambiente Geral seja renomeável").
+  if(ativo){
     var inp=document.createElement('input');inp.type='text';inp.value=ativo.nome;inp.placeholder='Nome do ambiente';
+    inp.title='Renomear este ambiente';
     inp.style.cssText='max-width:160px;margin-left:8px;font-size:11px;padding:3px 7px;border:1px solid #90caf9;background:#f0f7ff;border-radius:4px;color:#000;';
-    inp.addEventListener('input',function(){ativo.nome=inp.value;bar.querySelectorAll('.abtn').forEach(function(b){if(b.dataset.ambid===ativo.id)b.textContent=inp.value||'Ambiente';});calc();});
+    inp.addEventListener('input',function(){ativo.nome=inp.value;bar.querySelectorAll('.abtn').forEach(function(b){if(b.dataset.ambid===ativo.id)b.textContent=inp.value||'Ambiente';});calc();marcarAlterado();});
     inp.addEventListener('blur',function(){renderAmbBar(s);});
     bar.appendChild(inp);
   }
 }
 function addAmb(s){var st=state[s],id=uid();st.ambientes.push({id:id,nome:'Ambiente '+st.ambientes.length});st.rows[id]=[];st.ambAtiva=id;renderAmbBar(s);renderAmbContent(s);marcarAlterado();}
+function clonarAmb(s){
+  var st=state[s];
+  var orig=st.ambientes.find(function(a){return a.id===st.ambAtiva;});
+  if(!orig) return;
+  var nomeOrig=String(orig.nome||'Ambiente').trim();
+  var novo=prompt('Clonar o ambiente "'+nomeOrig+'" com todos os itens.\n\nNome do novo ambiente:', nomeOrig+' (cópia)');
+  if(novo===null) return;
+  novo=String(novo).trim()||(nomeOrig+' (cópia)');
+  // O mesmo ambiente costuma existir em várias abas (Som, Vídeo, Luz…) com o
+  // mesmo nome. Oferece clonar em todas de uma vez.
+  var outras=Object.keys(state).filter(function(k){
+    if(k===s || !state[k] || !state[k].ambientes) return false;
+    var a=state[k].ambientes.find(function(x){ return String(x.nome||'').trim().toLowerCase()===nomeOrig.toLowerCase(); });
+    return a && (state[k].rows[a.id]||[]).length>0;
+  });
+  var abas=[s];
+  if(outras.length){
+    var nomes=outras.map(function(k){ return (typeof SEC_LBL!=='undefined'&&SEC_LBL[k])||(typeof secNome==='function'?secNome(k):k); });
+    if(confirm('O ambiente "'+nomeOrig+'" também tem itens em: '+nomes.join(', ')+'.\n\nOK = clonar em TODAS essas abas\nCancelar = clonar só nesta aba')) abas=abas.concat(outras);
+  }
+  var n=0;
+  abas.forEach(function(k){
+    var sk=state[k];
+    var a=(k===s)?orig:sk.ambientes.find(function(x){ return String(x.nome||'').trim().toLowerCase()===nomeOrig.toLowerCase(); });
+    if(!a) return;
+    var id=uid();
+    var copia=JSON.parse(JSON.stringify(sk.rows[a.id]||[]));
+    copia.forEach(function(r){ r.id=uid(); delete r._adit; });
+    var pos=sk.ambientes.indexOf(a);
+    sk.ambientes.splice(pos+1,0,{id:id,nome:novo});
+    sk.rows[id]=copia;
+    if(k===s) sk.ambAtiva=id;
+    n+=copia.length;
+    if(k!==s){ try{ renderAmbBar(k); renderAmbContent(k); }catch(e){} }
+  });
+  renderAmbBar(s);renderAmbContent(s);calc();marcarAlterado();
+  _toastMostrar('⧉ Ambiente "'+novo+'" criado — '+n+' item(ns) copiado(s)'+(abas.length>1?' em '+abas.length+' abas':'')+'. Ajuste o que for diferente.','ok',6000);
+}
 function removerAmb(s,id){var st=state[s];if(!confirm('Remover este ambiente?'))return;st.ambientes=st.ambientes.filter(function(a){return a.id!==id;});delete st.rows[id];if(st.ambAtiva===id)st.ambAtiva=st.ambientes[0].id;renderAmbBar(s);renderAmbContent(s);calc();marcarAlterado();}
 
 function renderAmbContent(s){
@@ -17012,7 +17058,7 @@ function foraVendasMarcar(){
   foraVendas=true; foraVendasMotivo=String(mot).trim();
   foraVendasPor=(usuarioAtual&&usuarioAtual.nome)||''; foraVendasEm=new Date().toISOString();
   marcarAlterado(); renderForaVendas();
-  _toastMostrar('📊 Venda marcada para não contabilizar.','Salve o orçamento para valer nos dashboards e comissões.',7000);
+  _toastMostrar('📊 Venda marcada para não contabilizar. Salve o orçamento para valer nos dashboards e comissões.','ok',7000);
 }
 function foraVendasDesfazer(){
   if(!_foraVendasPodeVer()) return;
