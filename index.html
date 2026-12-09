@@ -9787,6 +9787,19 @@ function renderAmbBar(s){
   var cb=document.createElement('button');cb.className='abtn-add';cb.textContent='⧉ Clonar ambiente';
   cb.title='Cria um novo ambiente com os mesmos itens, quantidades e valores do ambiente aberto';
   cb.addEventListener('click',function(){clonarAmb(s);});bar.appendChild(cb);
+  // Diárias do ambiente: muda a diária de todos os itens do ambiente aberto
+  // de uma vez (pedido: "um campo por ambiente para alterar as diárias de
+  // todos os equipamentos com uma só alteração").
+  if(s!=='extra'){
+    var dw=document.createElement('span');
+    dw.style.cssText='display:inline-flex;align-items:center;gap:4px;margin-left:10px;padding:2px 6px;border:1px dashed #90caf9;border-radius:5px;background:var(--surface)';
+    dw.innerHTML='<span style="font-size:10px;font-weight:700;color:var(--text-muted);white-space:nowrap">Diárias do ambiente:</span>'
+      +'<input type="number" id="amb-diarias-'+s+'" min="0.5" step="0.5" placeholder="nº" style="width:58px;font-size:11px;padding:3px 5px" '
+      +'onkeydown="if(event.key===\'Enter\'){event.preventDefault();ambAplicarDiarias(\''+s+'\');}">'
+      +'<button type="button" class="abtn-add" style="padding:3px 8px" title="Aplicar esta diária a todos os itens deste ambiente" onclick="ambAplicarDiarias(\''+s+'\')">Aplicar</button>'
+      +'<button type="button" class="abtn-add" style="padding:3px 8px" title="Voltar todos os itens deste ambiente para a contagem automática pelas datas do evento" onclick="ambAplicarDiarias(\''+s+'\',\'auto\')">↺ Auto</button>';
+    bar.appendChild(dw);
+  }
   var ativo=st.ambientes.find(function(a){return a.id===st.ambAtiva;});
   // Todos os ambientes têm nome editável — inclusive o "Geral" (pedido:
   // "quero que o ambiente Geral seja renomeável").
@@ -9800,6 +9813,45 @@ function renderAmbBar(s){
   }
 }
 function addAmb(s){var st=state[s],id=uid();st.ambientes.push({id:id,nome:'Ambiente '+st.ambientes.length});st.rows[id]=[];st.ambAtiva=id;renderAmbBar(s);renderAmbContent(s);marcarAlterado();}
+function ambAplicarDiarias(s, modo){
+  var st=state[s];
+  var amb=st.ambientes.find(function(a){return a.id===st.ambAtiva;});
+  if(!amb) return;
+  var v=0;
+  if(modo!=='auto'){
+    v=parseFloat(String((document.getElementById('amb-diarias-'+s)||{}).value||'').replace(',','.'));
+    if(!(v>0)){ alert('Informe o número de diárias (ex.: 2 ou 1,5).'); return; }
+  }
+  var nomeAmb=String(amb.nome||'').trim();
+  // Mesmo ambiente nas outras abas (Som, Vídeo, Luz…): oferece aplicar junto.
+  var outras=Object.keys(state).filter(function(k){
+    if(k===s || k==='extra' || !state[k] || !state[k].ambientes) return false;
+    var a=state[k].ambientes.find(function(x){ return String(x.nome||'').trim().toLowerCase()===nomeAmb.toLowerCase(); });
+    return a && (state[k].rows[a.id]||[]).length>0;
+  });
+  var abas=[s];
+  if(outras.length){
+    var nomes=outras.map(function(k){ return (typeof SEC_LBL!=='undefined'&&SEC_LBL[k])||k; });
+    if(confirm('O ambiente "'+nomeAmb+'" também tem itens em: '+nomes.join(', ')+'.\n\nOK = '+(modo==='auto'?'voltar para automático':'aplicar '+String(v).replace('.',',')+' diária(s)')+' em TODAS essas abas\nCancelar = só nesta aba')) abas=abas.concat(outras);
+  }
+  var n=0;
+  abas.forEach(function(k){
+    var sk=state[k];
+    var a=(k===s)?amb:sk.ambientes.find(function(x){ return String(x.nome||'').trim().toLowerCase()===nomeAmb.toLowerCase(); });
+    if(!a) return;
+    var auto=(k==='servico')?getDiasEvento():getDiariasEquip();
+    (sk.rows[a.id]||[]).forEach(function(r){
+      if(!r) return;
+      if(modo==='auto'){ r.diaria_auto=true; r.diaria=auto; }
+      else { r.diaria=v; r.diaria_auto=false; }
+      n++;
+    });
+    if(k!==s){ try{ renderRows(k); }catch(e){} }
+  });
+  renderRows(s); calc(); marcarAlterado();
+  var el=document.getElementById('amb-diarias-'+s); if(el) el.value='';
+  _toastMostrar((modo==='auto'?'↺ '+n+' item(ns) voltaram para a diária automática':'📅 '+String(v).replace('.',',')+' diária(s) aplicada(s) em '+n+' item(ns)')+(abas.length>1?' em '+abas.length+' abas':'')+' — ambiente "'+nomeAmb+'".','ok',6000);
+}
 function clonarAmb(s){
   var st=state[s];
   var orig=st.ambientes.find(function(a){return a.id===st.ambAtiva;});
