@@ -1636,6 +1636,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       <div class="rel-tab" onclick="admAba('googleagenda')">🗓️ Google Agenda</div>
       <div class="rel-tab" onclick="admAba('contrato')">✍️ Assinatura do Contrato</div>
       <div class="rel-tab" onclick="admAba('faturamento')">🧾 Faturamento</div>
+      <div class="rel-tab" onclick="admAba('imposto')">💲 Imposto</div>
     </div>
     <!-- ABA Usuários -->
     <div class="rel-pane active" id="admpane-usuarios">
@@ -1846,6 +1847,16 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       </div>
     </div>
     <!-- ABA Assinatura do Contrato -->
+    <div class="rel-pane" id="admpane-imposto">
+      <div style="display:flex;flex-direction:column;gap:12px;max-width:640px">
+        <p style="font-size:11.5px;color:var(--text-muted);margin:0">
+          Imposto base usado no cálculo "Com Imposto" dos orçamentos. Vale para os <b>orçamentos novos</b>;
+          os que já existem continuam com a alíquota com que foram feitos (nada que já foi aprovado ou vendido muda sozinho).
+          Ao abrir um orçamento com alíquota diferente da atual, os Totais mostram um aviso com o botão para passar a usar a nova.
+        </p>
+        <div id="imp-adm-box"></div>
+      </div>
+    </div>
     <div class="rel-pane" id="admpane-faturamento">
       <div style="display:flex;flex-direction:column;gap:12px;max-width:720px">
         <p style="font-size:11.5px;color:var(--text-muted);margin:0">
@@ -3366,7 +3377,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       <div class="tcard sel" id="card-res" onclick="selTipo('res')"><div class="ic">📄</div><div class="tt">Resumido</div><div class="td2">Itens sem valores + total</div></div>
     </div>
     <div class="imp-row">
-      <button class="ibtn sel" id="ibtn-cimp" onclick="selImp('cimp')">Com Imposto<br><span style="font-weight:400;font-size:10px;opacity:.8">Inclui 13,5%</span></button>
+      <button class="ibtn sel" id="ibtn-cimp" onclick="selImp('cimp')">Com Imposto<br><span id="ibtn-cimp-pct" style="font-weight:400;font-size:10px;opacity:.8">Inclui 13,5%</span></button>
       <button class="ibtn" id="ibtn-simp" onclick="selImp('simp')">Sem Imposto<br><span style="font-weight:400;font-size:10px;opacity:.8">Valores sem tributação</span></button>
     </div>
     <div class="macts">
@@ -3749,7 +3760,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
     <div id="subtot-geral-ambientes" style="display:none;background:var(--surface-3);border:1px solid var(--border);border-radius:6px;padding:11px 14px;margin-bottom:10px"></div>
     <div class="tg3">
       <div class="ti"><label>Total Bruto</label><span class="tval" id="r-bruto">R$ 0,00</span></div>
-      <div class="ti"><label>Impostos (13,5%)</label><span class="tval red" id="r-imp">R$ 0,00</span></div>
+      <div class="ti"><label id="r-imp-lbl">Impostos (13,5%)</label><span class="tval red" id="r-imp">R$ 0,00</span><div id="imp-aviso-orc" style="display:none;font-size:10px;color:#e6a700;margin-top:3px;line-height:1.4"></div></div>
       <div class="ti"><label>Total c/ Impostos</label><span class="tval" id="r-cimp">R$ 0,00</span></div>
     </div>
   </div>
@@ -4113,7 +4124,7 @@ function _mostrarErroConexao(detalhe){
 }
 </script>
 <script>
-var IMP=0.135;
+var IMP=0.135;   // alíquota do orçamento ABERTO — ver impostoCarregar()
 // ── Seções do orçamento ────────────────────────────────────────────────
 // As 7 fixas + as CATEGORIAS criadas pelo usuário dentro de cada orçamento
 // (pedido: um "+ Categoria" ao lado de Custos Extra, com nome editável, do
@@ -5718,6 +5729,79 @@ var PAINEL_LED_PADRAO=[
   {id:'p6',   nome:'Painel P6',        m2:26, chaves:'ph6; p6; 6mm'}
 ];
 var PAINEIS_LED=PAINEL_LED_PADRAO.map(function(t){ return Object.assign({},t); });
+
+
+/* ══════════════════════════════════════════════════════════════════════════
+   IMPOSTO BASE EDITÁVEL (Admin > 💲 Imposto)
+   ──────────────────────────────────────────────────────────────────────────
+   Antes era fixo no código (13,5%). Agora o administrador define a alíquota
+   em config/imposto. Para não mexer no que já foi vendido/aprovado, CADA
+   orçamento guarda a alíquota com que foi feito (dados.impPct):
+   • orçamento novo (ou clonado) nasce com a alíquota do Admin;
+   • orçamento antigo abre com a dele (os salvos antes disto: 13,5%);
+   • se a do orçamento for diferente da atual, os Totais mostram um aviso
+     com o botão para passar a usar a atual (conta como alteração de valor).
+   Relatórios e dashboards que recalculam a partir dos itens usam a alíquota
+   de cada orçamento.
+   ══════════════════════════════════════════════════════════════════════════ */
+var IMP_LEGADO=0.135;      // alíquota de todos os orçamentos salvos antes disto
+var IMP_PADRAO=0.135;      // alíquota do Admin (carregada no login)
+function _impDe(dados){
+  var v=dados && dados.impPct;
+  return (typeof v==='number' && isFinite(v) && v>=0 && v<1) ? v : IMP_LEGADO;
+}
+function _impFmt(v){ return String(Math.round(v*10000)/100).replace('.',',')+'%'; }
+async function impostoCarregar(){
+  try{
+    var snap=await fbDb.collection('config').doc('imposto').get();
+    if(snap.exists){
+      var p=parseFloat(snap.data().pct);
+      if(isFinite(p) && p>=0 && p<100) IMP_PADRAO=p/100;
+    }
+  }catch(e){ console.warn('[imposto]', e&&e.message); }
+  _impAtualizarRotulos();
+}
+function _impAtualizarRotulos(){
+  var t=_impFmt(IMP);
+  var a=document.getElementById('ibtn-cimp-pct'); if(a) a.textContent='Inclui '+t;
+  var b=document.getElementById('r-imp-lbl'); if(b) b.textContent='Impostos ('+t+')';
+  var av=document.getElementById('imp-aviso-orc');
+  if(av){
+    var dif=Math.abs(IMP-IMP_PADRAO)>0.00001;
+    av.style.display=dif?'block':'none';
+    if(dif) av.innerHTML='⚠️ Este orçamento usa <b>'+t+'</b> de imposto; o imposto atual é <b>'+_impFmt(IMP_PADRAO)+'</b>. '
+      +'<button type="button" onclick="impUsarPadrao()" style="background:#e6a700;color:#000;border:none;border-radius:4px;padding:2px 8px;font-size:10px;font-weight:800;cursor:pointer">Usar '+_impFmt(IMP_PADRAO)+'</button>';
+  }
+}
+function impUsarPadrao(){
+  if(!confirm('Recalcular este orçamento com o imposto atual ('+_impFmt(IMP_PADRAO)+') no lugar de '+_impFmt(IMP)+'?\n\nOs valores com imposto vão mudar.')) return;
+  IMP=IMP_PADRAO;
+  calc(); marcarAlterado(); _impAtualizarRotulos();
+}
+async function impAdminRender(){
+  var box=document.getElementById('imp-adm-box'); if(!box) return;
+  await impostoCarregar();
+  var adm=usuarioAtual && usuarioAtual.nivel==='adm';
+  box.innerHTML='<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">'
+    +'<div><label style="font-size:10px">Imposto base (%)</label><br>'
+    +'<input type="text" id="imp-adm-pct" inputmode="decimal" value="'+String(Math.round(IMP_PADRAO*10000)/100).replace('.',',')+'" '+(adm?'':'disabled ')
+    +'style="width:110px;font-size:14px;font-weight:800;padding:6px 9px"></div>'
+    +(adm?'<button class="btn btn-r" onclick="impAdminSalvar()">💾 Salvar</button>':'<span style="font-size:11px;color:var(--text-muted)">Só o Administrador altera.</span>')
+    +'</div>'
+    +'<div style="font-size:11px;color:var(--text-muted);margin-top:8px">Atual: <b>'+_impFmt(IMP_PADRAO)+'</b></div>';
+}
+async function impAdminSalvar(){
+  if(!usuarioAtual || usuarioAtual.nivel!=='adm'){ alert('Só o Administrador altera o imposto.'); return; }
+  var p=parseFloat(String((document.getElementById('imp-adm-pct')||{}).value||'').replace('%','').replace(',','.'));
+  if(!(isFinite(p) && p>=0 && p<100)){ alert('Informe a porcentagem (ex.: 13,5).'); return; }
+  if(!confirm('Mudar o imposto base para '+String(p).replace('.',',')+'%?\n\nVale para os orçamentos NOVOS. Os que já existem continuam com a alíquota com que foram feitos — ao abrir um deles, aparece a opção de passar a usar a nova.')) return;
+  try{
+    await fbDb.collection('config').doc('imposto').set({pct:p, atualizadoPor:(usuarioAtual.nome||''), atualizadoEm:new Date().toISOString()});
+    IMP_PADRAO=p/100;
+    alert('✅ Imposto base gravado: '+String(p).replace('.',',')+'%.');
+  }catch(e){ alert('⚠️ Erro ao gravar: '+e.message); }
+  impAdminRender(); _impAtualizarRotulos();
+}
 
 async function painelLedCarregar(){
   try{
@@ -8534,7 +8618,7 @@ async function _entrarNoSistema(email, perfil, opts){
   // Logística/Financeiro abertos por cima da tela inicial.
   try{ await _resetarEstadoOrcamento(); }catch(eReset){ console.warn('reset ao entrar:', eReset&&eReset.message); }
   _fecharTudoParaAbrirOrc();
-  usuarioAtual=u;aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';
+  usuarioAtual=u;aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);
   idleAtivar(); // Iniciar contador de logout automático por inatividade
   permCarregar();
   // Sempre repopula o campo Consultor a partir do documento público de nomes.
@@ -8550,6 +8634,7 @@ async function _entrarNoSistema(email, perfil, opts){
   eventosCarregarStorage();
   tiposEventoCarregar();
   painelLedCarregar();
+  impostoCarregar();
   eqCarregar();
   precosCarregar();
   // A caixa da comissão só existe para quem tem percentual cadastrado.
@@ -8642,7 +8727,7 @@ async function logout(forcado){
   _saindoDoSistema=true;
   try{ _sessaoPerdidaFechar(); }catch(eSp){}
   try{await fbAuth.signOut();}catch(e7){}
-  usuarioAtual=null;aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';snapshotAnterior=null;snapshotAprovado=null;finParcelas=[];finObs='';finImposto='cimp';finNumVenda='';descDiscriminarPDF=true;(function(){var _e=document.getElementById('chk-desc-discriminar');if(_e)_e.checked=true;})();arredDiscriminarPDF=false;(function(){var _e=document.getElementById('chk-arred-discriminar');if(_e)_e.checked=false;})();comExtAtiva=true;comExtPct=0;aditivoDe=null;(function(){try{renderComissaoExterna();renderAditivoInfo();}catch(e){}})();driveIdAtual=null;driveNumAtual=null;
+  usuarioAtual=null;aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';snapshotAnterior=null;snapshotAprovado=null;finParcelas=[];finObs='';finImposto='cimp';finNumVenda='';descDiscriminarPDF=true;(function(){var _e=document.getElementById('chk-desc-discriminar');if(_e)_e.checked=true;})();arredDiscriminarPDF=false;(function(){var _e=document.getElementById('chk-arred-discriminar');if(_e)_e.checked=false;})();comExtAtiva=true;comExtPct=0;aditivoDe=null;(function(){try{renderComissaoExterna();renderAditivoInfo();}catch(e){}})();driveIdAtual=null;driveNumAtual=null;
   _atualizarBtnClonar();
   // Limpa o formulário e fecha qualquer tela sobreposta — senão o próximo
   // login (ou a volta depois de uma queda de sessão) encontra o último
@@ -9573,7 +9658,7 @@ function _tirarSnapshotDeDados(dadosObj){
   }
   function baseSec(s){return rowsDe(s).reduce(function(t,r){return t+rowTot(r);},0);}
   var bvPct=parseFloat(form['f-bv'])||0;
-  var bvBase=SECS6.reduce(function(t,s){return t+baseSec(s);},0)*(1+IMP);
+  var bvBase=SECS6.reduce(function(t,s){return t+baseSec(s);},0)*(1+_impDe(dadosObj));
   var bvVal=bvPct>0?bvBase*bvPct/100:0;
   // Mesma regra de secTotAll(): o BV inteiro numa seção só, com o mesmo
   // fallback. O snapshot precisa bater com a tela, senão o histórico de
@@ -9586,7 +9671,7 @@ function _tirarSnapshotDeDados(dadosObj){
   })();
   function totalSec(s){
     var base=baseSec(s);
-    if(bvVal>0&&s===bvDest) base+=bvVal/(1+IMP);
+    if(bvVal>0&&s===bvDest) base+=bvVal/(1+_impDe(dadosObj));
     return base;
   }
   var totais={};
@@ -9594,15 +9679,15 @@ function _tirarSnapshotDeDados(dadosObj){
   var bruto=SECS6.reduce(function(t,s){return t+totalSec(s);},0);
   var fimp=(dadosObj&&dadosObj.finImposto)||'cimp';
   var modoSimp=(fimp==='simp');
-  var cImp=bruto*(1+IMP);
+  var cImp=bruto*(1+_impDe(dadosObj));
   var drs=parseFloat(form['desc-rs'])||0,dpct=parseFloat(form['desc-pct'])||0;
   var vdsi,vdci;
   if(drs>0){
-    if(modoSimp){vdsi=bruto-drs;vdci=vdsi*(1+IMP);}
-    else{vdci=cImp-drs;vdsi=vdci/(1+IMP);}
+    if(modoSimp){vdsi=bruto-drs;vdci=vdsi*(1+_impDe(dadosObj));}
+    else{vdci=cImp-drs;vdsi=vdci/(1+_impDe(dadosObj));}
   } else {
     var dv=bruto*(dpct/100);
-    vdsi=bruto-dv;vdci=vdsi*(1+IMP);
+    vdsi=bruto-dv;vdci=vdsi*(1+_impDe(dadosObj));
   }
   var arred=aplicarArredondamento(vdsi,vdci,modoSimp,arredondValorDe(form));
   vdsi=arred.vdsi;vdci=arred.vdci;
@@ -10556,6 +10641,7 @@ function syncDesc(from){
   calc();
 }
 function calc(){
+  try{ _impAtualizarRotulos(); }catch(eImp){}
   var MAIN=secsVenda();
   _catsSincronizarResumo();
   MAIN.forEach(function(s){
@@ -10867,6 +10953,7 @@ function getDadosCompletos(){
     cortesiaTipo:cortesiaTipo,
     cortesiaValor:cortesiaValor,
     cortesiaMotivo:cortesiaMotivo,
+    impPct:IMP,
     foraVendas:foraVendas, foraVendasMotivo:foraVendasMotivo, foraVendasPor:foraVendasPor, foraVendasEm:foraVendasEm,
     reprovMotivo:reprovMotivo,
     reprovDetalhe:reprovDetalhe,
@@ -12133,7 +12220,7 @@ function _aplicarDadosOrcamento(dados){
     if(!state[s].rows[state[s].ambAtiva])state[s].rows[state[s].ambAtiva]=[];
   });
   if(dados.form)setForm(dados.form);else setForm({});
-  aprovStatus=dados.aprovStatus||'rascunho';aprovHist=(dados.aprovHist||[]).slice();cortesiaAtiva=!!dados.cortesiaAtiva;foraVendas=!!dados.foraVendas;foraVendasMotivo=dados.foraVendasMotivo||'';foraVendasPor=dados.foraVendasPor||'';foraVendasEm=dados.foraVendasEm||'';cortesiaTipo=dados.cortesiaTipo||'patrocinio';cortesiaValor=parseFloat(dados.cortesiaValor)||0;cortesiaMotivo=dados.cortesiaMotivo||'';reprovMotivo=dados.reprovMotivo||'';reprovDetalhe=dados.reprovDetalhe||'';reprovPor=dados.reprovPor||'';reprovEm=dados.reprovEm||'';comercialStatus=dados.comercialStatus||'';comercialHist=(dados.comercialHist||[]).slice();contratoStatus=dados.contratoStatus||'';contratoHist=(dados.contratoHist||[]).slice();creditoStatus=dados.creditoStatus||'';creditoHist=(dados.creditoHist||[]).slice();montagemLiberacaoManual=!!dados.montagemLiberacaoManual;montagemLiberacaoManualHist=(dados.montagemLiberacaoManualHist||[]).slice();equipReservadoManual=!!dados.equipReservadoManual;atividades=(dados.atividades||[]).slice();followupData=dados.followupData||'';orcAtualGoogleAgenda=Object.assign({},dados.googleAgenda||{});anexosOrc=(dados.anexos||[]).map(function(a){return Object.assign({},a);});orcCriadoEmISO=dados.criadoEmISO||'';snapshotAnterior=dados.snapshotAnterior||null;snapshotAprovado=dados.snapshotAprovado||null;finParcelas=(dados.finParcelas||[]).map(function(p){return Object.assign({},p);});finObs=dados.finObs||'';finImposto=dados.finImposto||'cimp';finNumVenda=dados.finNumVenda||'';_bvStorage=parseFloat(dados.form&&dados.form['f-bv'])||0;
+  aprovStatus=dados.aprovStatus||'rascunho';aprovHist=(dados.aprovHist||[]).slice();cortesiaAtiva=!!dados.cortesiaAtiva;IMP=_impDe(dados);foraVendas=!!dados.foraVendas;foraVendasMotivo=dados.foraVendasMotivo||'';foraVendasPor=dados.foraVendasPor||'';foraVendasEm=dados.foraVendasEm||'';cortesiaTipo=dados.cortesiaTipo||'patrocinio';cortesiaValor=parseFloat(dados.cortesiaValor)||0;cortesiaMotivo=dados.cortesiaMotivo||'';reprovMotivo=dados.reprovMotivo||'';reprovDetalhe=dados.reprovDetalhe||'';reprovPor=dados.reprovPor||'';reprovEm=dados.reprovEm||'';comercialStatus=dados.comercialStatus||'';comercialHist=(dados.comercialHist||[]).slice();contratoStatus=dados.contratoStatus||'';contratoHist=(dados.contratoHist||[]).slice();creditoStatus=dados.creditoStatus||'';creditoHist=(dados.creditoHist||[]).slice();montagemLiberacaoManual=!!dados.montagemLiberacaoManual;montagemLiberacaoManualHist=(dados.montagemLiberacaoManualHist||[]).slice();equipReservadoManual=!!dados.equipReservadoManual;atividades=(dados.atividades||[]).slice();followupData=dados.followupData||'';orcAtualGoogleAgenda=Object.assign({},dados.googleAgenda||{});anexosOrc=(dados.anexos||[]).map(function(a){return Object.assign({},a);});orcCriadoEmISO=dados.criadoEmISO||'';snapshotAnterior=dados.snapshotAnterior||null;snapshotAprovado=dados.snapshotAprovado||null;finParcelas=(dados.finParcelas||[]).map(function(p){return Object.assign({},p);});finObs=dados.finObs||'';finImposto=dados.finImposto||'cimp';finNumVenda=dados.finNumVenda||'';_bvStorage=parseFloat(dados.form&&dados.form['f-bv'])||0;
   descDiscriminarPDF=(dados.descDiscriminarPDF!==undefined)?!!dados.descDiscriminarPDF:true;
   arredDiscriminarPDF=!!dados.arredDiscriminarPDF;
   (function(){var _e=document.getElementById('chk-arred-discriminar');if(_e)_e.checked=arredDiscriminarPDF;})();
@@ -12385,7 +12472,7 @@ function carregar(input){
         if(!state[s].rows[state[s].ambAtiva])state[s].rows[state[s].ambAtiva]=[];
       });
       setForm(data.form||{});
-      aprovStatus=data.aprovStatus||'rascunho';aprovHist=data.aprovHist||[];cortesiaAtiva=!!data.cortesiaAtiva;foraVendas=!!data.foraVendas;foraVendasMotivo=data.foraVendasMotivo||'';foraVendasPor=data.foraVendasPor||'';foraVendasEm=data.foraVendasEm||'';cortesiaTipo=data.cortesiaTipo||'patrocinio';cortesiaValor=parseFloat(data.cortesiaValor)||0;cortesiaMotivo=data.cortesiaMotivo||'';reprovMotivo=data.reprovMotivo||'';reprovDetalhe=data.reprovDetalhe||'';reprovPor=data.reprovPor||'';reprovEm=data.reprovEm||'';comercialStatus=data.comercialStatus||'';comercialHist=data.comercialHist||[];contratoStatus=data.contratoStatus||'';contratoHist=data.contratoHist||[];creditoStatus=data.creditoStatus||'';creditoHist=data.creditoHist||[];montagemLiberacaoManual=!!data.montagemLiberacaoManual;montagemLiberacaoManualHist=data.montagemLiberacaoManualHist||[];equipReservadoManual=!!data.equipReservadoManual;atividades=data.atividades||[];followupData=data.followupData||'';orcAtualGoogleAgenda=Object.assign({},data.googleAgenda||{});anexosOrc=(data.anexos||[]).map(function(a){return Object.assign({},a);});orcCriadoEmISO=data.criadoEmISO||'';snapshotAnterior=data.snapshotAnterior||null;snapshotAprovado=data.snapshotAprovado||null;finParcelas=data.finParcelas||[];finObs=data.finObs||'';finImposto=data.finImposto||'cimp';finNumVenda=data.finNumVenda||'';
+      aprovStatus=data.aprovStatus||'rascunho';aprovHist=data.aprovHist||[];cortesiaAtiva=!!data.cortesiaAtiva;IMP=_impDe(data);foraVendas=!!data.foraVendas;foraVendasMotivo=data.foraVendasMotivo||'';foraVendasPor=data.foraVendasPor||'';foraVendasEm=data.foraVendasEm||'';cortesiaTipo=data.cortesiaTipo||'patrocinio';cortesiaValor=parseFloat(data.cortesiaValor)||0;cortesiaMotivo=data.cortesiaMotivo||'';reprovMotivo=data.reprovMotivo||'';reprovDetalhe=data.reprovDetalhe||'';reprovPor=data.reprovPor||'';reprovEm=data.reprovEm||'';comercialStatus=data.comercialStatus||'';comercialHist=data.comercialHist||[];contratoStatus=data.contratoStatus||'';contratoHist=data.contratoHist||[];creditoStatus=data.creditoStatus||'';creditoHist=data.creditoHist||[];montagemLiberacaoManual=!!data.montagemLiberacaoManual;montagemLiberacaoManualHist=data.montagemLiberacaoManualHist||[];equipReservadoManual=!!data.equipReservadoManual;atividades=data.atividades||[];followupData=data.followupData||'';orcAtualGoogleAgenda=Object.assign({},data.googleAgenda||{});anexosOrc=(data.anexos||[]).map(function(a){return Object.assign({},a);});orcCriadoEmISO=data.criadoEmISO||'';snapshotAnterior=data.snapshotAnterior||null;snapshotAprovado=data.snapshotAprovado||null;finParcelas=data.finParcelas||[];finObs=data.finObs||'';finImposto=data.finImposto||'cimp';finNumVenda=data.finNumVenda||'';
       descDiscriminarPDF=(data.descDiscriminarPDF!==undefined)?!!data.descDiscriminarPDF:true;
       var _chkDescDiscrLocal=document.getElementById('chk-desc-discriminar');if(_chkDescDiscrLocal)_chkDescDiscrLocal.checked=descDiscriminarPDF;
       _ultimoDEquipAuto=null;_ultimoDiasAuto=null;
@@ -12444,7 +12531,7 @@ async function limpar(){
   sv('orc-disp','—');
   driveIdAtual=null;driveNumAtual=null;
   _naoSalvo=false;
-  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';
+  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);
   comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';
   _limparCamposComercialDOM();
   _ultimoDEquipAuto=null;_ultimoDiasAuto=null;
@@ -12889,7 +12976,7 @@ async function clonarOrcamento(){
   _bvStorage=0;var bvEl=document.getElementById('f-bv');if(bvEl)bvEl.value=''; _clienteHistLista=[];var histEl=document.getElementById('f-cliente-hist-status');if(histEl)histEl.innerHTML='';
 
   // ── Zerar aprovações, funil e financeiro
-  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';
+  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);
   comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';
   _limparCamposComercialDOM();
   snapshotAnterior=null;
@@ -13895,7 +13982,7 @@ async function _resetarEstadoOrcamento(){
   var pgtoTipoReset=document.getElementById('f-pgto-tipo');if(pgtoTipoReset)pgtoTipoReset.value='padrao';
   sv('orc-disp','—');
   driveIdAtual=null;driveNumAtual=null;_naoSalvo=false;_versaoAtual=null;
-  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';
+  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);
   comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';
   _limparCamposComercialDOM();
   _ultimoDEquipAuto=null;_ultimoDiasAuto=null;
@@ -23229,7 +23316,7 @@ function relGerarPeriodo(){
         });
       }
     });}catch(e){}
-    var val=bruto*(1+IMP);
+    var val=bruto*(1+_impDe(o.dados));
     var cor=SI_CORES[o.st]||'var(--text-muted)';
     var stLabel=SI_LABELS[o.st]||o.st;
     var comSt=o.dados&&o.dados.comercialStatus||'';
@@ -23533,7 +23620,7 @@ function relGerarEventos(){
         });
       }
     });}catch(e){}
-    porGrupo[chave].val+=bruto*(1+IMP);
+    porGrupo[chave].val+=bruto*(1+_impDe(o.dados));
   });
 
   var totalEvs=dados.length;
@@ -23578,7 +23665,7 @@ function relGerarEventos(){
         });
       }
     });}catch(e){}
-    var val=bruto*(1+IMP);
+    var val=bruto*(1+_impDe(o.dados));
     return '<tr>'
       +'<td>'+eh(f['f-nome-evento']||'—')+'</td>'
       +'<td>'+eh(f['f-tipo']||'—')+'</td>'
@@ -23646,7 +23733,7 @@ function relGerarProximos(){
         });
       }
     });}catch(e){}
-    var val=bruto*(1+IMP);
+    var val=bruto*(1+_impDe(o.dados));
     var cs=o.dados&&o.dados.comercialStatus||'';
     return '<tr>'
       +'<td>'+diasStr+'</td>'
@@ -23703,7 +23790,7 @@ function relGetDadosTabela(){
       var f=o.form||{};
       var bruto=0;
       try{_secsVendaDe(o.dados).forEach(function(s){if(o.dados&&o.dados.state&&o.dados.state[s]){var st2=o.dados.state[s];Object.keys(st2.rows||{}).forEach(function(aid){(st2.rows[aid]||[]).forEach(function(r){bruto+=rowTot(r);});});}});}catch(e){}
-      return[f['f-num']||'',f['f-data']?fD(f['f-data']):'',f['f-cliente']||'',f['f-nome-evento']||'',f['f-cons']||'',SI_LABELS[o.st]||o.st,COM_LABELS[o.dados&&o.dados.comercialStatus||'']||'',bruto*(1+IMP)];
+      return[f['f-num']||'',f['f-data']?fD(f['f-data']):'',f['f-cliente']||'',f['f-nome-evento']||'',f['f-cons']||'',SI_LABELS[o.st]||o.st,COM_LABELS[o.dados&&o.dados.comercialStatus||'']||'',bruto*(1+_impDe(o.dados))];
     });
     return{titulo:relGetTituloAba()+'  ('+de+' a '+ate+')',cabecalho:cabecalho,linhas:linhas,moeda:[7]};
   }
@@ -23718,7 +23805,7 @@ function relGetDadosTabela(){
       if(!porCons[c])porCons[c]={qtd:0,aprovados:0,ganhos:0,perdidos:0,val:0};
       var pc=porCons[c];pc.qtd++;
       var bruto=0;try{_secsVendaDe(o.dados).forEach(function(s){if(o.dados&&o.dados.state&&o.dados.state[s]){var st2=o.dados.state[s];Object.keys(st2.rows||{}).forEach(function(aid){(st2.rows[aid]||[]).forEach(function(r){bruto+=rowTot(r);});});}});}catch(e){}
-      pc.val+=bruto*(1+IMP);
+      pc.val+=bruto*(1+_impDe(o.dados));
       if(o.st==='aprovado')pc.aprovados++;
       var cs=o.dados&&o.dados.comercialStatus||'';
       if(cs==='ganha')pc.ganhos++;if(cs==='perdida')pc.perdidos++;
@@ -23787,7 +23874,7 @@ function relGetDadosTabela(){
       return dt;
     }
     var porGrupo={};
-    dados.forEach(function(o){var dt=o.form&&o.form['f-dia']||'';var k=getChave2(dt);if(!porGrupo[k])porGrupo[k]={qtd:0,val:0};porGrupo[k].qtd++;var bruto=0;try{_secsVendaDe(o.dados).forEach(function(s){if(o.dados&&o.dados.state&&o.dados.state[s]){var st2=o.dados.state[s];Object.keys(st2.rows||{}).forEach(function(aid){(st2.rows[aid]||[]).forEach(function(r){bruto+=rowTot(r);});});}});}catch(e){}porGrupo[k].val+=bruto*(1+IMP);});
+    dados.forEach(function(o){var dt=o.form&&o.form['f-dia']||'';var k=getChave2(dt);if(!porGrupo[k])porGrupo[k]={qtd:0,val:0};porGrupo[k].qtd++;var bruto=0;try{_secsVendaDe(o.dados).forEach(function(s){if(o.dados&&o.dados.state&&o.dados.state[s]){var st2=o.dados.state[s];Object.keys(st2.rows||{}).forEach(function(aid){(st2.rows[aid]||[]).forEach(function(r){bruto+=rowTot(r);});});}});}catch(e){}porGrupo[k].val+=bruto*(1+_impDe(o.dados));});
     var linhas=Object.keys(porGrupo).sort().map(function(k){return[k,porGrupo[k].qtd,porGrupo[k].val];});
     // Segunda tabela: itemizada, com nome/tipo/cliente/local/cidade/consultor/valor de cada evento
     var dadosOrd2=dados.slice().sort(function(a,b){var da=a.form&&a.form['f-dia']||'';var db=b.form&&b.form['f-dia']||'';return da>db?1:(da<db?-1:0);});
@@ -23800,7 +23887,7 @@ function relGetDadosTabela(){
           Object.keys(st2.rows||{}).forEach(function(aid){(st2.rows[aid]||[]).forEach(function(r){bruto+=rowTot(r);});});
         }
       });}catch(e){}
-      return[f['f-nome-evento']||'',f['f-tipo']||'',f['f-dia']?fD(f['f-dia']):'',f['f-cliente']||'',f['f-local']||'',f['f-cid-ev']||'',f['f-cons']||'',bruto*(1+IMP)];
+      return[f['f-nome-evento']||'',f['f-tipo']||'',f['f-dia']?fD(f['f-dia']):'',f['f-cliente']||'',f['f-local']||'',f['f-cid-ev']||'',f['f-cons']||'',bruto*(1+_impDe(o.dados))];
     });
     return{titulo:relGetTituloAba()+'  ('+de+' a '+ate+')  Agrupado por: '+grupo,cabecalho:['Período','Nº Eventos','Volume (R$)'],linhas:linhas,moeda:[2],
       tabela2:{titulo:'Eventos no período (detalhado)',cabecalho:['Nome do Evento','Tipo','Data','Cliente','Local','Cidade','Consultor','Valor (R$)'],linhas:linhasItem,moeda:[7]}};
@@ -23818,7 +23905,7 @@ function relGetDadosTabela(){
       var f=o.form||{};var bruto=0;
       try{_secsVendaDe(o.dados).forEach(function(s){if(o.dados&&o.dados.state&&o.dados.state[s]){var st2=o.dados.state[s];Object.keys(st2.rows||{}).forEach(function(aid){(st2.rows[aid]||[]).forEach(function(r){bruto+=rowTot(r);});});}});}catch(e){}
       var diasR=Math.ceil((new Date((f['f-dia']||hoje)+'T12:00:00')-new Date(hoje+'T12:00:00'))/(1000*60*60*24));
-      return[f['f-data']?fD(f['f-data']):'',f['f-num']||'',f['f-cliente']||'',f['f-nome-evento']||'',f['f-local']||'',f['f-cons']||'',SI_LABELS2[o.st]||o.st,COM2[o.dados&&o.dados.comercialStatus||'']||'',diasR,bruto*(1+IMP)];
+      return[f['f-data']?fD(f['f-data']):'',f['f-num']||'',f['f-cliente']||'',f['f-nome-evento']||'',f['f-local']||'',f['f-cons']||'',SI_LABELS2[o.st]||o.st,COM2[o.dados&&o.dados.comercialStatus||'']||'',diasR,bruto*(1+_impDe(o.dados))];
     });
     return{titulo:relGetTituloAba()+'  ('+de+' a '+ate+')',cabecalho:['Data Evento','Nº Orc.','Cliente','Nome do Evento','Local','Consultor','Status Interno','Comercial','Dias p/ Evento','Valor (R$)'],linhas:linhas,moeda:[9]};
   }
@@ -24134,17 +24221,17 @@ function _dashValOrcCalc(o){
       }
     });
   }catch(e){}
-  var cImp=bruto*(1+IMP);
+  var cImp=bruto*(1+_impDe(o.dados));
   var drs=parseFloat(form['desc-rs'])||0,dpct=parseFloat(form['desc-pct'])||0;
-  var cImpF=bruto*(1+IMP);
+  var cImpF=bruto*(1+_impDe(o.dados));
   var modoSimpF=(fimp==='simp');
   var vdsiF,vdciF;
   if(drs>0){
-    if(modoSimpF){vdsiF=bruto-drs;vdciF=vdsiF*(1+IMP);}
-    else{vdciF=cImpF-drs;vdsiF=vdciF/(1+IMP);}
+    if(modoSimpF){vdsiF=bruto-drs;vdciF=vdsiF*(1+_impDe(o.dados));}
+    else{vdciF=cImpF-drs;vdsiF=vdciF/(1+_impDe(o.dados));}
   } else {
     var dv_f=bruto*(dpct/100);
-    vdsiF=bruto-dv_f;vdciF=vdsiF*(1+IMP);
+    vdsiF=bruto-dv_f;vdciF=vdsiF*(1+_impDe(o.dados));
   }
   var ajustadoF=aplicarArredondamento(vdsiF,vdciF,modoSimpF,arredondValorDe(form));
   vdsiF=ajustadoF.vdsi;vdciF=ajustadoF.vdci;
@@ -33831,7 +33918,7 @@ function dashTemAcesso(dashId){
 
 function admAba(aba){
   document.querySelectorAll('#adm-ov .rel-tab').forEach(function(t,i){
-    var abas=['usuarios','cargos','permissoes','dashboards','tiposevento','tipostarefa','categoriasproduto','gruposproduto','subgruposproduto','enderecosproduto','painelled','estoqueeq','precos','anexos','googleagenda','contrato','faturamento'];
+    var abas=['usuarios','cargos','permissoes','dashboards','tiposevento','tipostarefa','categoriasproduto','gruposproduto','subgruposproduto','enderecosproduto','painelled','estoqueeq','precos','anexos','googleagenda','contrato','faturamento','imposto'];
     t.classList.toggle('active',abas[i]===aba);
   });
   document.querySelectorAll('#adm-ov .rel-pane').forEach(function(p){p.classList.remove('active');});
@@ -33853,6 +33940,7 @@ function admAba(aba){
   if(aba==='anexos') anxDiagRenderAdmin();
   if(aba==='googleagenda') googleAgendaRenderAdmin();
   if(aba==='faturamento') fatAdminRender();
+  if(aba==='imposto') impAdminRender();
 }
 
 function permRenderizar(){
