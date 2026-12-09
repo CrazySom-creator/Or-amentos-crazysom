@@ -12541,6 +12541,7 @@ function renderAditivoInfo(){
 
   // Orçamento base: mostra os aditivos que existem, se houver.
   var lista=(_aditivoCacheFamilia[base]||[]).filter(function(x){ return _ehAditivoNum(x.form['f-num']); });
+  _aditivoLinksAbrir=[];
   if(!lista.length){ box.style.display='none'; box.innerHTML=''; return; }
   box.style.display='block';
   box.style.background='#e8eaf6';
@@ -12550,15 +12551,27 @@ function renderAditivoInfo(){
     +lista.map(function(x){
       var cs=(x.dados&&x.dados.comercialStatus)||'';
       var ganha=(cs==='ganha');
-      return '<span style="display:inline-block;margin-right:10px">'
+      // Cada aditivo abre com um clique (antes era só texto e não havia
+      // como chegar nele a partir do orçamento original).
+      var _idx=_aditivoLinksAbrir.push({driveId:x.driveId||'', nome:x.nome||'', num:x.form['f-num']||''})-1;
+      return '<span style="display:inline-flex;align-items:center;gap:6px;margin:0 12px 4px 0">'
         +'<b>'+eh(x.form['f-num']||'—')+'</b> '
         +'<span style="color:'+(ganha?'#2e7d32':'#e65100')+';font-weight:700">'+(ganha?'✅ na OS':'⏳ ainda não fechado')+'</span>'
+        +(x.driveId?'<button class="btn btn-o btn-sm" style="padding:2px 8px;font-size:10px" onclick="aditivoAbrirDaLista('+_idx+')">↗ Abrir</button>':'')
         +'</span>';
     }).join('')
     +'<div style="margin-top:4px">Os itens dos aditivos <b>fechados</b> entram automaticamente na OS deste orçamento.</div>'
     +'</div>';
 }
 
+var _aditivoLinksAbrir=[];
+async function aditivoAbrirDaLista(i){
+  var x=_aditivoLinksAbrir[i];
+  if(!x||!x.driveId){ alert('Não foi possível localizar este aditivo no servidor. Use Abrir / Buscar com o número dele.'); return; }
+  if(_naoSalvo && !confirm('Abrir o aditivo '+x.num+'?\n\nAlterações não salvas deste orçamento serão perdidas.')) return;
+  _fecharTudoParaAbrirOrc();
+  await driveCarregar(x.driveId, x.nome || (x.num+' - '+(gv('f-cliente')||'')));
+}
 async function aditivoAbrirOriginal(){
   if(!aditivoDe||!aditivoDe.driveId){ alert('O orçamento original não está identificado neste aditivo.'); return; }
   if(!confirm('Abrir o orçamento original '+(aditivoDe.numero||aditivoDe.base||'')+'?\n\nAlterações não salvas deste aditivo serão perdidas.')) return;
