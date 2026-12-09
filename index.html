@@ -10285,7 +10285,7 @@ function renderRows(s){
         +'<td><button class="bdel" onclick="delRow(\''+s+'\',\''+aid+'\',\''+r.id+'\')">✕</button></td>';
     }
     // Campo de informação adicional na célula da descrição (3ª coluna).
-    try{ var _tdD=tr.children[2]; if(_tdD) _tdD.insertAdjacentHTML('beforeend', _complHtml(s,aid,r)); }catch(eCp){}
+    try{ var _tdD=tr.children[2]; if(_tdD) _tdD.insertAdjacentHTML('beforeend', _trocarItemHtml(s,aid,r)+_complHtml(s,aid,r)); }catch(eCp){}
     tbody.appendChild(tr);
   });
   var cnt=Object.values(state[s].rows).reduce(function(t,a){return t+a.length;},0);
@@ -10316,6 +10316,53 @@ function renderRows(s){
    fica em r.compl e sai logo abaixo do nome no PDF, contrato, OS e agenda.
    Não mexe na aprovação: é informação, não valor. */
 function _complTxt(r){ return (r && r.compl) ? String(r.compl).trim() : ''; }
+
+/* ── Trocar item sem excluir ───────────────────────────────────────────────
+   "quero poder alterar o item sem precisar excluir — ex.: coloquei por
+   engano painel 2.9 e preciso trocar para painel 3.9". O ⇄ ao lado do nome
+   abre a lista do cadastro daquela aba; o item escolhido entra NO LUGAR do
+   antigo, mantendo quantidade, diárias, medidas do painel, ambiente,
+   posição e a informação adicional. O valor unitário passa a ser o do item
+   novo (do cadastro, com as mesmas regras de quando se adiciona). */
+function trocarItemAbrir(s,aid,id){
+  var r=((state[s].rows[aid])||[]).find(function(x){ return x.id===id; });
+  if(!r) return;
+  var cel=document.getElementById('trocar-'+id);
+  if(!cel) return;
+  var sel=document.createElement('select');
+  sel.style.cssText='font-size:11px;padding:3px 5px;max-width:320px;margin-top:3px;display:block';
+  _popularSelecaoComSinaleira(s, sel);
+  var o0=sel.options[0]; if(o0) o0.text='— Trocar "'+(r.name||'')+'" por… —';
+  sel.addEventListener('change',function(){ if(sel.value) trocarItemAplicar(s,aid,id,sel.value); });
+  sel.addEventListener('blur',function(){ setTimeout(function(){ if(document.body.contains(sel)) renderRows(s); },150); });
+  cel.replaceWith(sel);
+  sel.focus();
+}
+function trocarItemAplicar(s,aid,id,valorSel){
+  var r=((state[s].rows[aid])||[]).find(function(x){ return x.id===id; });
+  if(!r) return;
+  var it; try{ it=JSON.parse(valorSel); }catch(e){ return; }
+  var nomeAnt=r.name, valAnt=parseFloat(r.val)||0;
+  var val=parseFloat(it.v)||0;
+  var pct=(comExtAtiva && _comExtSecRecebe(s))?_comExtPctVigente():0;
+  r.name=it.n;
+  r.val=val;
+  r.valBase=pct?(val/(1+pct/100)):val;
+  r.comPct=pct;
+  var painel=(s==='video')&&isPainel(it.n), palco=(s==='estrutura')&&isPalco(it.n);
+  if(painel && !r.painel){ r.larg=3; r.alt=2; r.elev=0; }
+  if(palco && !r.palco){ r.larg=4; r.prof=2; r.elObj=ELEV[0]; r.carp=false; r.carpT='novo'; r.carpC=''; }
+  r.painel=painel; r.palco=palco;
+  renderRows(s); calc(); marcarAlterado();
+  _toastMostrar('⇄ "'+nomeAnt+'" trocado por "'+it.n+'"'+(Math.abs(valAnt-val)>0.004?' — valor unitário: '+fmtN(valAnt)+' → '+fmtN(val):'')+'. Quantidade, diárias e medidas mantidas.','ok',7000);
+}
+function _trocarItemHtml(s,aid,r){
+  if(r.custom) return '';   // personalizado: o nome já é editável
+  return '<button type="button" id="trocar-'+r.id+'" title="Trocar este item por outro do cadastro, sem excluir (mantém quantidade, diárias e medidas)" '
+    +'onclick="trocarItemAbrir(\''+s+'\',\''+aid+'\',\''+r.id+'\')" '
+    +'style="background:none;border:none;cursor:pointer;font-size:12px;opacity:.55;padding:0 3px;vertical-align:middle">⇄</button>';
+}
+
 function _complHtml(s,aid,r){
   var arg="'"+s+"','"+aid+"','"+r.id+"'";
   if(_complTxt(r) || r._complAberto){
