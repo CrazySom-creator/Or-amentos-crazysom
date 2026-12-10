@@ -10644,6 +10644,37 @@ function syncDesc(from){
   }
   calc();
 }
+/* BV no Resumo & Margem: o BV entra INTEIRO na Logística (ou na seção de
+   destino — ver _bvSecDestino) e não aparece no PDF. Aqui, para quem avalia
+   o orçamento, a seção de destino mostra "itens + BV" e há uma linha com o
+   BV separado, para a soma fechar à vista. */
+function _bvResumoDetalhe(MAIN){
+  var bvC=bvValorCalculado();                 // com imposto
+  var dest=bvC>0?_bvSecDestino():null;
+  var bvS=bvC/(1+IMP);                        // como entra na seção (sem imposto)
+  MAIN.forEach(function(s){
+    var el=document.getElementById('r-'+s); if(!el) return;
+    var ti=el.parentNode, d=ti.querySelector('.bv-det');
+    if(s!==dest){ if(d) d.remove(); return; }
+    if(!d){ d=document.createElement('div'); d.className='bv-det'; d.style.cssText='font-size:10px;color:#2e7d32;margin-top:2px;line-height:1.35'; ti.appendChild(d); }
+    d.innerHTML='itens '+fmt(_secTotAllBase(s))+' <b>+ BV '+fmt(bvS)+'</b>';
+  });
+  var box=document.getElementById('r-bv-resumo');
+  if(!box){
+    var cats=document.getElementById('resumo-cats');
+    if(!cats||!cats.parentNode) return;
+    box=document.createElement('div'); box.id='r-bv-resumo';
+    box.style.cssText='display:none;background:rgba(46,125,50,.08);border:1px dashed #2e7d32;border-radius:6px;padding:7px 11px;margin:6px 0 10px;font-size:11px;color:var(--text)';
+    cats.parentNode.insertBefore(box, cats.nextSibling);
+  }
+  if(!(bvC>0) || !dest){ box.style.display='none'; return; }
+  var pct=_bvStorage||parseFloat(gv('f-bv'))||0;
+  var nomeDest=(typeof SEC_LBL!=='undefined'&&SEC_LBL[dest])||dest;
+  box.style.display='block';
+  box.innerHTML='🎁 <b>BV Produtora ('+String(pct).replace('.',',')+'%)</b> — somado em <b>'+eh(nomeDest)+'</b>: '
+    +'<b>'+fmt(bvS)+'</b> sem imposto · <b>'+fmt(bvC)+'</b> com imposto. '
+    +'<span style="color:var(--text-muted)">Uso interno: não aparece no PDF (lá '+eh(nomeDest)+' sai como linha única com o valor total).</span>';
+}
 function calc(){
   try{ _impAtualizarRotulos(); }catch(eImp){}
   var MAIN=secsVenda();
@@ -10652,6 +10683,7 @@ function calc(){
     var tot=secTotAll(s);
     sv('r-'+s,fmt(tot));
   });
+  try{ _bvResumoDetalhe(MAIN); }catch(eBv){}
   var bruto=MAIN.reduce(function(t,s){return t+secTotAll(s);},0);
   var imp=bruto*IMP,cImp=bruto+imp;
   var drs=parseFloat(gv('desc-rs'))||0,dpct=parseFloat(gv('desc-pct'))||0;
