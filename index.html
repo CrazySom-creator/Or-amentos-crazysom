@@ -1850,9 +1850,9 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
     <div class="rel-pane" id="admpane-imposto">
       <div style="display:flex;flex-direction:column;gap:12px;max-width:640px">
         <p style="font-size:11.5px;color:var(--text-muted);margin:0">
-          Imposto base usado no cálculo "Com Imposto" dos orçamentos. Vale para os <b>orçamentos novos</b>;
-          os que já existem continuam com a alíquota com que foram feitos (nada que já foi aprovado ou vendido muda sozinho).
-          Ao abrir um orçamento com alíquota diferente da atual, os Totais mostram um aviso com o botão para passar a usar a nova.
+          Imposto base usado no cálculo "Com Imposto" de <b>todos os orçamentos</b> — novos e antigos.
+          Ao abrir qualquer orçamento, os valores com imposto já são calculados com esta alíquota.
+          O valor final gravado de cada orçamento (usado nos dashboards) só é atualizado quando ele for salvo de novo.
         </p>
         <div id="imp-adm-box"></div>
       </div>
@@ -5748,9 +5748,12 @@ var PAINEIS_LED=PAINEL_LED_PADRAO.map(function(t){ return Object.assign({},t); }
    ══════════════════════════════════════════════════════════════════════════ */
 var IMP_LEGADO=0.135;      // alíquota de todos os orçamentos salvos antes disto
 var IMP_PADRAO=0.135;      // alíquota do Admin (carregada no login)
+// Mudança (10/dez/2026, Fabiano): "todos os orçamentos devem utilizar o que
+// está salvo no Admin". A alíquota do Admin vale para TODOS — novos e
+// antigos. dados.impPct continua sendo gravado só como registro da
+// alíquota no momento do salvamento.
 function _impDe(dados){
-  var v=dados && dados.impPct;
-  return (typeof v==='number' && isFinite(v) && v>=0 && v<1) ? v : IMP_LEGADO;
+  return IMP_PADRAO;
 }
 function _impFmt(v){ return String(Math.round(v*10000)/100).replace('.',',')+'%'; }
 async function impostoCarregar(){
@@ -5761,6 +5764,8 @@ async function impostoCarregar(){
       if(isFinite(p) && p>=0 && p<100) IMP_PADRAO=p/100;
     }
   }catch(e){ console.warn('[imposto]', e&&e.message); }
+  // Orçamento já aberto antes de a alíquota chegar do servidor: recalcula.
+  if(Math.abs(IMP-IMP_PADRAO)>0.000001){ IMP=IMP_PADRAO; try{ calc(); }catch(eC){} }
   _impAtualizarRotulos();
 }
 function _impAtualizarRotulos(){
@@ -5796,11 +5801,12 @@ async function impAdminSalvar(){
   if(!usuarioAtual || usuarioAtual.nivel!=='adm'){ alert('Só o Administrador altera o imposto.'); return; }
   var p=parseFloat(String((document.getElementById('imp-adm-pct')||{}).value||'').replace('%','').replace(',','.'));
   if(!(isFinite(p) && p>=0 && p<100)){ alert('Informe a porcentagem (ex.: 13,5).'); return; }
-  if(!confirm('Mudar o imposto base para '+String(p).replace('.',',')+'%?\n\nVale para os orçamentos NOVOS. Os que já existem continuam com a alíquota com que foram feitos — ao abrir um deles, aparece a opção de passar a usar a nova.')) return;
+  if(!confirm('Mudar o imposto base para '+String(p).replace('.',',')+'%?\n\nVale para TODOS os orçamentos — novos e antigos. Os valores com imposto passam a ser calculados com a nova alíquota ao abrir cada orçamento (o valor final salvo de cada um só muda quando ele for salvo de novo).')) return;
   try{
     await fbDb.collection('config').doc('imposto').set({pct:p, atualizadoPor:(usuarioAtual.nome||''), atualizadoEm:new Date().toISOString()});
     IMP_PADRAO=p/100;
-    alert('✅ Imposto base gravado: '+String(p).replace('.',',')+'%.');
+    IMP=IMP_PADRAO; try{ calc(); }catch(eC){}
+    alert('✅ Imposto base gravado: '+String(p).replace('.',',')+'%. Vale para todos os orçamentos.');
   }catch(e){ alert('⚠️ Erro ao gravar: '+e.message); }
   impAdminRender(); _impAtualizarRotulos();
 }
