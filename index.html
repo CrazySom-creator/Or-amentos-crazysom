@@ -154,6 +154,18 @@ body{padding-bottom:84px;}
    assim a barra de rolagem da direita passa a ser a da tela em uso. */
 body.fundo-travado{position:fixed!important;left:0;right:0;width:100%;overflow:hidden!important;}
 @media(max-width:600px){.btn-voltar-float{width:42px;height:42px;font-size:17px;left:10px;bottom:10px;}}
+/* Botao flutuante "Nova janela", ao lado do Atualizar */
+.btn-janela-float{position:fixed;left:124px;bottom:16px;z-index:99999;width:46px;height:46px;border-radius:50%;background:#37474f;color:#fff;border:none;font-size:18px;display:none;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.5);transition:transform .15s ease,filter .15s ease;}
+.btn-janela-float:hover{filter:brightness(1.3);transform:scale(1.06);}
+.btn-janela-float:active{transform:scale(.96);}
+.janela-menu{position:fixed;left:16px;bottom:72px;z-index:99998;background:var(--surface-2);border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.55);min-width:320px;display:none;overflow:hidden;}
+.janela-menu.aberto{display:block;}
+.janela-menu button{display:block;width:100%;text-align:left;padding:11px 14px;background:none;border:none;border-bottom:1px solid var(--border);color:var(--text);font-size:12px;font-weight:700;cursor:pointer;}
+.janela-menu button:last-child{border-bottom:none;}
+.janela-menu button:hover{background:var(--surface-3);}
+.janela-menu small{display:block;font-weight:500;color:var(--text-dim);font-size:10px;margin-top:3px;line-height:1.45;}
+.janela-cmp-banner{position:sticky;top:0;z-index:9000;background:#37474f;color:#fff;padding:7px 16px;font-size:11px;font-weight:800;border-radius:0 0 6px 6px;margin-bottom:8px;}
+@media(max-width:600px){.btn-janela-float{width:42px;height:42px;font-size:16px;left:110px;bottom:10px;}.janela-menu{left:10px;right:10px;min-width:0;bottom:60px;}}
 /* Botao flutuante "Atualizar", ao lado do Voltar */
 .btn-atualizar-float{position:fixed;left:70px;bottom:16px;z-index:99999;width:46px;height:46px;border-radius:50%;background:#1565c0;color:#fff;border:none;font-size:19px;display:none;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.5);transition:transform .15s ease,filter .15s ease;}
 .btn-atualizar-float:hover{filter:brightness(1.15);transform:scale(1.06);}
@@ -863,6 +875,18 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
 <div id="global-loading-ov"><span class="cs-spinner"></span><b id="global-loading-msg">⏳ Carregando...</b></div>
 <button class="btn-voltar-float" id="btn-voltar-float" onclick="voltarTelaAnterior()" title="Voltar">←</button>
 <button class="btn-atualizar-float" id="btn-atualizar-float" onclick="atualizarMenuAbrir(event)" title="Atualizar — buscar o que foi salvo pelos outros usuários">🔄</button>
+<button class="btn-janela-float" id="btn-janela-float" onclick="janelaMenuAbrir(event)" title="Abrir outra janela do sistema — comparar orçamentos, olhar a Agenda sem sair daqui">🗗</button>
+<div class="janela-menu" id="janela-menu">
+  <button onclick="janelaAbrirAtual()">🗗 Abrir esta tela em outra janela
+    <small>Duplica onde você está agora (Agenda, Logística, Funil...) numa janela nova, sem pedir senha de novo.</small>
+  </button>
+  <button onclick="janelaAbrirComparar()">👁️ Janela de comparação de orçamentos
+    <small>Abre uma janela onde os orçamentos entram em SOMENTE LEITURA — para consultar um antigo enquanto monta o novo, sem risco de salvar por cima.</small>
+  </button>
+  <button onclick="janelaAbrirMenu()">☰ Abrir o Menu em outra janela
+    <small>Janela nova na tela inicial, para você escolher o módulo que quiser.</small>
+  </button>
+</div>
 <div class="atualizar-menu" id="atualizar-menu">
   <button onclick="atualizarDadosAgora()">🔄 Atualizar dados
     <small>Rebusca orçamentos, cadastros, tarefas e permissões salvos por outras pessoas. Rápido e sem sair do lugar.</small>
@@ -8686,6 +8710,8 @@ async function _entrarNoSistema(email, perfil, opts){
   // fechada, sessão caindo, internet falhando), oferece retomar de onde
   // parou. Roda depois do carregamento das listas pra não competir com elas.
   setTimeout(function(){ try{ _rascunhoOferecerRecuperacao(); }catch(eRR){} }, 2000);
+  // Janela aberta pelo botão 🗗: vai direto para a tela pedida no endereço.
+  setTimeout(function(){ try{ _janelaAplicarDestino(); }catch(eJ){ console.warn('[Janela]',eJ&&eJ.message); } }, 300);
 }
 
 async function doEsqueciSenha(){
@@ -12130,7 +12156,8 @@ function ativarModoLeitura(lock){
     if(wrap)wrap.insertBefore(b,wrap.firstChild);
   }
   b.innerHTML='👁️ SOMENTE LEITURA'
-    +(lock?' — <b>'+eh(lock.usuarioNome)+'</b> está editando':'')
+    +(lock?' — <b>'+eh(lock.usuarioNome)+'</b> está editando'
+          :(_janelaComparacao?' — janela de comparação':''))
     +' &nbsp;<button onclick="verificarLockEEditar()" style="padding:3px 10px;background:var(--surface);color:#e65100;border:none;border-radius:3px;cursor:pointer;font-weight:800;font-size:10px">🔄 Tentar Editar</button>';
   // Bloquear formulário — mas sem tirar o acesso de CONSULTA: botões que
   // só trocam qual aba/ambiente está visível (.tbtn = Sonorização/Vídeo/
@@ -12205,6 +12232,19 @@ async function driveSalvar(){
 }
 
 async function driveCarregar(id,nome){
+  // Janela de comparação (aberta pelo 🗗): o orçamento entra só para
+  // consulta e SEM pegar o bloqueio de edição — a janela onde a pessoa está
+  // montando o orçamento continua dona dele. Para editar aqui mesmo, o
+  // banner tem o "🔄 Tentar Editar" de sempre.
+  if(_janelaComparacao){
+    desativarModoLeitura();
+    mostrarCarregando('⏳ Abrindo para consulta...');
+    try{
+      await _driveCarregarDados(id, nome, true);
+      ativarModoLeitura(null);
+    }finally{ esconderCarregando(); }
+    return;
+  }
   // Confirmar descarte se houver alterações não salvas
   if(_naoSalvo){
     if(!confirm('⚠️ Este orçamento não foi salvo no Drive.\n\nDeseja descartar as alterações e carregar "'+nome+'"?')) return;
@@ -13147,6 +13187,12 @@ function _atualizarBtnVoltarFloat(){
     a.style.display = loginVisivel ? 'none' : 'flex';
     a.style.left = (b && b.style.display!=='none') ? '' : '16px';
   }
+  // "Nova janela" segue a mesma régua do Atualizar e encosta nele.
+  var j = document.getElementById('btn-janela-float');
+  if(j){
+    j.style.display = loginVisivel ? 'none' : 'flex';
+    j.style.left = (b && b.style.display!=='none') ? '' : '70px';
+  }
   if(loginVisivel) atualizarMenuFechar();
 }
 
@@ -13310,6 +13356,150 @@ async function _tentarReloginAutomatico(){
     console.warn('[Relogin automático]', e&&e.message);
     return false;
   }
+}
+
+
+// ════════════════════════════════════════════════════════
+//  VÁRIAS JANELAS DO SISTEMA AO MESMO TEMPO
+//  Pedido do usuário: comparar um orçamento antigo com o que está sendo
+//  montado, alternar entre Agenda e Logística sem perder o que está na tela.
+//  Como funciona:
+//   • a janela nova é a MESMA página, com um destino no endereço
+//     (#tela=logistica, #comparar=1);
+//   • o login não é pedido de novo: a marca de relogin do "Atualizar o
+//     sistema" é gravada em sessionStorage antes de abrir, e a janela nova
+//     herda essa marca (cópia do sessionStorage do opener) e entra sozinha
+//     com a sessão do Firebase que já está válida — sem checagem de sessão
+//     duplicada, que é a mesma pessoa no mesmo computador;
+//   • na janela de comparação os orçamentos abrem em SOMENTE LEITURA e sem
+//     pegar o bloqueio de edição, então a janela onde ele está trabalhando
+//     continua dona do orçamento.
+// ════════════════════════════════════════════════════════
+var _janelaComparacao=false;   // esta janela é de consulta (somente leitura)
+
+// Destinos que uma janela pode receber: chave no endereço → tela do sistema.
+var _JANELA_DESTINOS={
+  menu:       {nome:'Menu',                  ov:null,            abrir:function(){ abrirHome(); }},
+  logistica:  {nome:'Logística',             ov:'log-ov',        abrir:function(){ abrirLogistica(); }},
+  escala:     {nome:'Escala do Dia',         ov:'esc-ov',        abrir:function(){ abrirEscala(); }},
+  os:         {nome:'OS Equipe',             ov:'os-mod-ov',     abrir:function(){ abrirModuloOS(false); }},
+  funil:      {nome:'Funil',                 ov:'funil-home-ov', abrir:function(){ abrirFunilHome(); }},
+  tarefas:    {nome:'Minhas Tarefas',        ov:'tarefas-ov',    abrir:function(){ abrirMinhasTarefas(); }},
+  comercial:  {nome:'Painel Comercial',      ov:'dash-ov',       abrir:function(){ abrirDashboard(); }},
+  elaboracao: {nome:'Em Elaboração',         ov:'dash-elab-ov',  abrir:function(){ abrirDashElab(); }},
+  aprovacoes: {nome:'Aprovações',            ov:'aprov-ov',      abrir:function(){ abrirAprovacoes(); }},
+  metas:      {nome:'Metas',                 ov:'metas-ov',      abrir:function(){ abrirMetas(); }},
+  abc:        {nome:'Curva ABC',             ov:'abc-ov',        abrir:function(){ abrirCurvaABC(); }},
+  resultados: {nome:'Resultados',            ov:'resultados-ov', abrir:function(){ abrirResultados(); }},
+  apresentacao:{nome:'Apresentação',         ov:'apres-ov',      abrir:function(){ abrirApresentacao(); }},
+  conciliacao:{nome:'Conciliação de Agenda', ov:'conc-ov',       abrir:function(){ abrirConciliacao(); }},
+  led:        {nome:'Mapa LED',              ov:'led-ov',        abrir:function(){ abrirLedMapa(); }},
+  estoque:    {nome:'Disponibilidade',       ov:'eqd-ov',        abrir:function(){ abrirEqMapa(); }},
+  financeiro: {nome:'Financeiro',            ov:'dashfin-ov',    abrir:function(){ abrirDashFin(); }},
+  clientes:   {nome:'Clientes',              ov:'clientes-ov',   abrir:function(){ abrirClientes(); }},
+  eventos:    {nome:'Eventos',               ov:'eventos-ov',    abrir:function(){ abrirEventos(); }},
+  produtos:   {nome:'Produtos',              ov:'produtos-ov',   abrir:function(){ abrirProdutos(); }},
+  faltantes:  {nome:'Itens Faltantes',       ov:'faltantes-ov',  abrir:function(){ abrirFaltantes(); }},
+  relatorios: {nome:'Relatórios',            ov:'rel-ov',        abrir:function(){ abrirRelatorios(); }},
+  adm:        {nome:'Administração',         ov:'adm-ov',        abrir:function(){ abrirAdm(); }}
+};
+
+// Qual tela está à frente agora — é o que o "abrir esta tela" duplica.
+function _janelaTelaAtual(){
+  var achou='';
+  Object.keys(_JANELA_DESTINOS).forEach(function(k){
+    var ov=_JANELA_DESTINOS[k].ov;
+    if(!ov) return;
+    var el=document.getElementById(ov);
+    if(!el) return;
+    var aberta=el.classList.contains('open') || (el.style.display && el.style.display!=='none');
+    if(aberta) achou=k;              // o último aberto é o que está por cima
+  });
+  return achou;
+}
+
+function janelaMenuAbrir(ev){
+  if(ev) ev.stopPropagation();
+  var m=document.getElementById('janela-menu');
+  if(!m) return;
+  m.classList.toggle('aberto');
+  if(m.classList.contains('aberto')){
+    setTimeout(function(){
+      document.addEventListener('click', function fechar(){ m.classList.remove('aberto'); document.removeEventListener('click',fechar); });
+    },0);
+  }
+}
+function _janelaMenuFechar(){ var m=document.getElementById('janela-menu'); if(m) m.classList.remove('aberto'); }
+
+// Abre a janela nova já logada: a marca de relogin é lida pela janela nova
+// em _tentarReloginAutomatico() (o sessionStorage é copiado do opener).
+function _janelaAbrir(hash, nomeTela){
+  if(!usuarioAtual){ alert('⚠️ Entre no sistema antes de abrir outra janela.'); return; }
+  try{
+    sessionStorage.setItem('crazySomRelogin', JSON.stringify({email:usuarioAtual.id, ts:Date.now()}));
+  }catch(e){}
+  var url=location.pathname+location.search+(hash?('#'+hash):'');
+  var w=window.open(url,'_blank','width='+Math.min(screen.availWidth-60,1400)+',height='+Math.min(screen.availHeight-60,900)+',scrollbars=yes');
+  // A marca vale 2 minutos e é consumida pela primeira janela que a ler —
+  // tirar daqui faria a PRÓPRIA janela reaproveitá-la num F5 mais tarde.
+  setTimeout(function(){ try{ sessionStorage.removeItem('crazySomRelogin'); }catch(e){} }, 15000);
+  if(!w){
+    alert('⚠️ POP-UP BLOQUEADO\n\nO navegador impediu a janela nova.\n\nClique no ícone de pop-up bloqueado na barra de endereço e escolha "sempre permitir" para este site.');
+    return;
+  }
+  try{ w.focus(); }catch(e){}
+  _toastMostrar('🗗 '+(nomeTela||'Nova janela')+' aberta em outra janela.','ok');
+}
+
+function janelaAbrirAtual(){
+  _janelaMenuFechar();
+  var k=_janelaTelaAtual();
+  if(!k){
+    // Nenhum módulo por cima: o que está na tela é o orçamento. Duplicar o
+    // editor seria convite a salvar nos dois lados, então a cópia vai como
+    // janela de comparação.
+    janelaAbrirComparar();
+    return;
+  }
+  _janelaAbrir('tela='+k, _JANELA_DESTINOS[k].nome);
+}
+function janelaAbrirMenu(){ _janelaMenuFechar(); _janelaAbrir('tela=menu','Menu'); }
+function janelaAbrirComparar(){ _janelaMenuFechar(); _janelaAbrir('comparar=1','Janela de comparação'); }
+
+// Lê o destino do endereço e abre a tela pedida — roda depois do login.
+async function _janelaAplicarDestino(){
+  var h=String(location.hash||'').replace(/^#/,'');
+  if(!h) return;
+  var p={};
+  h.split('&').forEach(function(par){
+    var i=par.indexOf('=');
+    if(i>0) p[decodeURIComponent(par.substring(0,i))]=decodeURIComponent(par.substring(i+1));
+  });
+  if(p.comparar==='1'){
+    _janelaComparacao=true;
+    _janelaMarcarComparacao();
+  }
+  var k=p.tela;
+  if(k && _JANELA_DESTINOS[k]){
+    try{
+      if(k!=='menu') fecharHome();
+      await _JANELA_DESTINOS[k].abrir();
+    }catch(e){ console.warn('[Janela] destino '+k+':', e&&e.message); }
+  }
+}
+
+// Faixa no topo lembrando que esta janela é só para consultar.
+function _janelaMarcarComparacao(){
+  if(!_janelaComparacao) return;
+  try{ document.title='👁️ Consulta — '+document.title; }catch(e){}
+  if(document.getElementById('janela-cmp-banner')) return;
+  var b=document.createElement('div');
+  b.id='janela-cmp-banner';
+  b.className='janela-cmp-banner';
+  b.innerHTML='👁️ JANELA DE COMPARAÇÃO — os orçamentos abrem em somente leitura, '
+    +'para você consultar sem mexer no que está sendo montado na outra janela.';
+  var wrap=document.querySelector('.wrap');
+  if(wrap) wrap.insertBefore(b,wrap.firstChild);
 }
 
 function _renderizarHome(){
