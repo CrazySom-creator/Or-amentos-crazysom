@@ -997,6 +997,11 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
             <option value="aprovado">Aprovado</option>
             <option value="revisao">Revisão</option>
           </select>
+          <select id="home-busca-filtro-cons" onchange="homeFiltrarBusca(document.getElementById('home-busca-input').value)"
+            style="flex:1;min-width:150px;padding:10px 13px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface-2);color:var(--text);font-size:12px"
+            title="Filtrar pelo consultor responsável pelo orçamento">
+            <option value="">Todos os consultores</option>
+          </select>
           <button onclick="homeExecutarBusca()" style="background:var(--R);color:#fff;border:none;border-radius:6px;padding:10px 18px;font-size:12px;font-weight:700;cursor:pointer">Buscar</button>
         </div>
         <div id="home-busca-status" style="font-size:10px;color:var(--text-muted);margin-bottom:8px"></div>
@@ -13693,6 +13698,10 @@ function homeAbrirBusca(){
   var panel = document.getElementById('home-busca-panel');
   if(!panel) return;
   panel.style.display = 'block';
+  // A lista de consultores vem do documento público de nomes (mesma dos
+  // filtros do Funil e da OS), mais quem aparecer nos orçamentos já
+  // carregados — assim quem saiu da empresa continua filtrável.
+  try{ _homeBuscaPopularConsultores(); }catch(e){ console.warn('[Busca] consultores:', e&&e.message); }
   // Carregar lista do Drive se ainda não carregada
   if(!_homeBuscaCarregada) homeCarregarBusca();
   setTimeout(function(){
@@ -13738,54 +13747,88 @@ function homeExecutarBusca(){
 var HOME_BUSCA_SI_COR={rascunho:'#546e7a',analise:'#1565c0',gerencial:'#e65100',diretoria:'#6a1b9a',aprovado:'#2e7d32',revisao:'#c62828',reprovado:'#bf360c'};
 var HOME_BUSCA_SI_LBL={rascunho:'Rascunho',analise:'Em Análise',gerencial:'Ap. Gerencial',diretoria:'Ap. Diretoria',aprovado:'Aprovado',revisao:'Revisão',reprovado:'Reprovado'};
 
+// Nomes do filtro de consultor: a lista pública (CONSULTORES_NOMES) mais
+// quem já apareceu nos orçamentos carregados nesta sessão — um consultor
+// desligado some dos dropdowns de seleção, mas os orçamentos dele continuam
+// existindo e precisam ser encontráveis.
+function _homeBuscaPopularConsultores(){
+  var extras=[];
+  try{
+    Object.keys(_driveCache||{}).forEach(function(id){
+      var c=_driveCache[id];
+      var n=c&&c.form&&c.form['f-cons'];
+      if(n) extras.push(n);
+    });
+  }catch(e){}
+  _popularFiltroConsultores('home-busca-filtro-cons', extras, 'Todos os consultores');
+}
+
+function _homeBuscaConsultorDe(x){
+  var c=_driveCacheGet(x.id);
+  return (c&&c.form&&c.form['f-cons'])||'';
+}
+
 function homeFiltrarBusca(q){
   if(!_homeBuscaCarregada) return;
   var st = document.getElementById('home-busca-status');
   q = (q||'').toLowerCase().trim();
   var filtroSt = (document.getElementById('home-busca-filtro-st')||{}).value||'';
+  var filtroCons = (document.getElementById('home-busca-filtro-cons')||{}).value||'';
   var filtrados = q ? _homeBuscaCache.filter(function(x){
     var nome = (x.nome||'').toLowerCase();
     return nome.indexOf(q) >= 0;
   }) : _homeBuscaCache;
 
-  if(!filtroSt){
+  // Sem filtro que dependa do conteúdo do orçamento, a listagem leve basta.
+  if(!filtroSt && !filtroCons){
     if(st) st.textContent = filtrados.length+' resultado(s)'+(q?' para "'+q+'"':'');
     homeRenderBusca(filtrados);
     return;
   }
 
-  // Filtro por status: o status de cada orçamento não vem na listagem leve do
-  // Drive — precisa carregar os dados completos (usa o mesmo cache/progressão
-  // já usado no restante do sistema, para não refazer requisições à toa).
-  var comStatus = filtrados.filter(function(x){
-    var cached = _driveCacheGet(x.id);
-    return cached && cached.st === filtroSt;
-  });
+  // Status e consultor NÃO vêm na listagem leve do Drive (ela só tem número,
+  // cliente e data): é preciso o conteúdo de cada orçamento. Usa o mesmo
+  // cache e a mesma carga progressiva do resto do sistema, então o que já foi
+  // aberto nesta sessão não é buscado de novo.
+  var rotulo=[];
+  if(filtroSt) rotulo.push(HOME_BUSCA_SI_LBL[filtroSt]||filtroSt);
+  if(filtroCons) rotulo.push(filtroCons);
+  var sufixo=(q?' para "'+q+'"':'')+(rotulo.length?' — '+rotulo.join(' · '):'');
+
+  function passa(x){
+    var c = _driveCacheGet(x.id);
+    if(!c) return false;
+    if(filtroSt && c.st !== filtroSt) return false;
+    if(filtroCons && ((c.form&&c.form['f-cons'])||'') !== filtroCons) return false;
+    return true;
+  }
+
+  var prontos = filtrados.filter(passa);
   var semCache = filtrados.filter(function(x){ return !_driveCacheGet(x.id); });
 
   if(semCache.length > 0){
-    if(st) st.textContent = '⏳ Filtrando por status ('+comStatus.length+'/'+filtrados.length+' prontos)...';
-    homeRenderBusca(comStatus);
+    if(st) st.textContent = '⏳ Filtrando ('+(filtrados.length-semCache.length)+'/'+filtrados.length+' prontos)...';
+    homeRenderBusca(prontos);
     fetchProgressivo(semCache, 15, function(){
-      var atualizados = filtrados.filter(function(x){
-        var c = _driveCacheGet(x.id);
-        return c && c.st === filtroSt;
-      });
-      if(st) st.textContent = atualizados.length+' resultado(s)'+(q?' para "'+q+'"':'')+' — '+(HOME_BUSCA_SI_LBL[filtroSt]||filtroSt);
-      homeRenderBusca(atualizados);
+      var parciais = filtrados.filter(passa);
+      var faltam = filtrados.filter(function(x){ return !_driveCacheGet(x.id); }).length;
+      if(st) st.textContent = faltam
+        ? '⏳ Filtrando ('+(filtrados.length-faltam)+'/'+filtrados.length+' prontos) — '+parciais.length+' até agora...'
+        : parciais.length+' resultado(s)'+sufixo;
+      homeRenderBusca(parciais);
     }).then(function(){
-      var final = filtrados.filter(function(x){
-        var c = _driveCacheGet(x.id);
-        return c && c.st === filtroSt;
-      });
-      if(st) st.textContent = final.length+' resultado(s)'+(q?' para "'+q+'"':'')+' — '+(HOME_BUSCA_SI_LBL[filtroSt]||filtroSt);
-      homeRenderBusca(final);
+      var finais = filtrados.filter(passa);
+      if(st) st.textContent = finais.length+' resultado(s)'+sufixo;
+      homeRenderBusca(finais);
+      // Agora que os orçamentos foram lidos, o filtro conhece todos os
+      // consultores que de fato aparecem neles.
+      try{ _homeBuscaPopularConsultores(); }catch(e){}
     });
     return;
   }
 
-  if(st) st.textContent = comStatus.length+' resultado(s)'+(q?' para "'+q+'"':'')+' — '+(HOME_BUSCA_SI_LBL[filtroSt]||filtroSt);
-  homeRenderBusca(comStatus);
+  if(st) st.textContent = prontos.length+' resultado(s)'+sufixo;
+  homeRenderBusca(prontos);
 }
 
 function homeRenderBusca(lista){
@@ -13812,7 +13855,11 @@ function homeRenderBusca(lista){
       +'<div style="min-width:72px;font-size:13px;font-weight:800;color:var(--R)">'+eh(num)+'</div>'
       +'<div style="flex:1">'
       +'<div style="color:var(--text);font-size:12px;font-weight:600">'+eh(cli)+stBadge+'</div>'
-      +'<div style="color:var(--text-muted);font-size:10px;margin-top:1px">'+eh(dt)+'</div>'
+      +'<div style="color:var(--text-muted);font-size:10px;margin-top:1px">'+eh(dt)
+        // O consultor só é conhecido depois que o orçamento foi lido — quando
+        // está filtrando por consultor, é ele que a pessoa quer conferir na linha.
+        +((cached&&cached.form&&cached.form['f-cons'])?(' · 👤 '+eh(cached.form['f-cons'])):'')
+      +'</div>'
       +'</div>'
       +'<div style="color:var(--text-dim);font-size:16px">›</div>'
       +'</div>';
