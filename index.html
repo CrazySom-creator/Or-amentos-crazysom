@@ -4154,6 +4154,7 @@ function _mostrarErroConexao(detalhe){
 </script>
 <script>
 var IMP=0.135;   // alíquota do orçamento ABERTO — ver impostoCarregar()
+var impPctManual=null;  // % digitado só para este orçamento (null = usa o do Admin)
 // ── Seções do orçamento ────────────────────────────────────────────────
 // As 7 fixas + as CATEGORIAS criadas pelo usuário dentro de cada orçamento
 // (pedido: um "+ Categoria" ao lado de Custos Extra, com nome editável, do
@@ -5777,12 +5778,24 @@ var PAINEIS_LED=PAINEL_LED_PADRAO.map(function(t){ return Object.assign({},t); }
    ══════════════════════════════════════════════════════════════════════════ */
 var IMP_LEGADO=0.135;      // alíquota de todos os orçamentos salvos antes disto
 var IMP_PADRAO=0.135;      // alíquota do Admin (carregada no login)
-// Mudança (10/dez/2026, Fabiano): "todos os orçamentos devem utilizar o que
-// está salvo no Admin". A alíquota do Admin vale para TODOS — novos e
-// antigos. dados.impPct continua sendo gravado só como registro da
-// alíquota no momento do salvamento.
+// Regra atual, em duas camadas:
+//  • por padrão todo orçamento usa a alíquota do Admin (10/dez/2026: "todos os
+//    orçamentos devem utilizar o que está salvo no Admin") — inclusive os
+//    antigos, por isso o dados.impPct gravado é só um registro histórico e
+//    não manda no cálculo;
+//  • quando a Gerência/Diretoria/Admin digita um percentual DENTRO de um
+//    orçamento (14/dez/2026), aquele valor passa a valer SÓ para ele, e fica
+//    gravado em dados.impPctManual. É o caso do evento com tributação
+//    diferente. Um clique em "Usar X%" devolve o orçamento ao padrão.
 function _impDe(dados){
+  var p=parseFloat(dados && dados.impPctManual);
+  if(isFinite(p) && p>=0 && p<100) return p/100;
   return IMP_PADRAO;
+}
+// Lê a alíquota manual gravada num orçamento (null quando ele segue o padrão).
+function _impManualDe(dados){
+  var p=parseFloat(dados && dados.impPctManual);
+  return (isFinite(p) && p>=0 && p<100) ? p : null;
 }
 function _impFmt(v){ return String(Math.round(v*10000)/100).replace('.',',')+'%'; }
 async function impostoCarregar(){
@@ -5794,7 +5807,9 @@ async function impostoCarregar(){
     }
   }catch(e){ console.warn('[imposto]', e&&e.message); }
   // Orçamento já aberto antes de a alíquota chegar do servidor: recalcula.
-  if(Math.abs(IMP-IMP_PADRAO)>0.000001){ IMP=IMP_PADRAO; try{ calc(); }catch(eC){} }
+  // Quem tem alíquota própria (impPctManual) não é tocado — foi uma decisão
+  // tomada naquele orçamento.
+  if(impPctManual===null && Math.abs(IMP-IMP_PADRAO)>0.000001){ IMP=IMP_PADRAO; try{ calc(); }catch(eC){} }
   _impAtualizarRotulos();
 }
 function _impAtualizarRotulos(){
@@ -5817,7 +5832,8 @@ function _impAtualizarRotulos(){
   if(av){
     var dif=Math.abs(IMP-IMP_PADRAO)>0.00001;
     av.style.display=dif?'block':'none';
-    if(dif) av.innerHTML='⚠️ Este orçamento usa <b>'+t+'</b> de imposto; o imposto atual é <b>'+_impFmt(IMP_PADRAO)+'</b>. '
+    if(dif) av.innerHTML=(impPctManual!==null?'✏️ Imposto definido só para este orçamento: <b>'+t+'</b>':'⚠️ Este orçamento usa <b>'+t+'</b> de imposto')
+      +'; o imposto da empresa é <b>'+_impFmt(IMP_PADRAO)+'</b>. '
       +'<button type="button" onclick="impUsarPadrao()" style="background:#e6a700;color:#000;border:none;border-radius:4px;padding:2px 8px;font-size:10px;font-weight:800;cursor:pointer">Usar '+_impFmt(IMP_PADRAO)+'</button>';
   }
 }
@@ -5845,48 +5861,52 @@ async function _impGravarPadrao(p){
   try{ if(document.getElementById('imp-adm-box')) impAdminRender(); }catch(e){}
 }
 
-// Clique no percentual dentro dos Totais do orçamento.
+// Clique no percentual dentro dos Totais: muda o imposto SÓ deste orçamento.
+// O padrão da empresa (Admin > 💲 Imposto) não é tocado — é para o evento com
+// tributação diferente, não para mudar a regra da casa.
 async function impEditarNoOrcamento(){
   if(!_impPodeEditar()){
-    alert('🔒 O imposto base é alterado pela Gerência, pela Diretoria ou pelo Administrador.');
+    alert('🔒 O percentual de imposto é alterado pela Gerência, pela Diretoria ou pelo Administrador.');
     return;
   }
-  var atual=String(Math.round(IMP_PADRAO*10000)/100).replace('.',',');
-  var txt=prompt('IMPOSTO BASE (%)\n\nAtenção: vale para TODOS os orçamentos, novos e antigos — '
-    +'é o mesmo percentual de Admin > 💲 Imposto.\n\nPercentual atual: '+atual+'%', atual);
+  var atual=String(Math.round(IMP*10000)/100).replace('.',',');
+  var txt=prompt('IMPOSTO DESTE ORÇAMENTO (%)\n\n'
+    +'Vale só para este orçamento — os outros seguem o imposto da empresa, hoje em '
+    +_impFmt(IMP_PADRAO)+'.\n\nPercentual atual deste orçamento: '+atual+'%', atual);
   if(txt===null) return;
   var np=parseFloat(String(txt).replace('%','').replace(',','.').trim());
   if(!(isFinite(np) && np>=0 && np<100)){ alert('⚠️ Informe a porcentagem, como 13,5.'); return; }
-  if(Math.abs(np/100-IMP_PADRAO)<0.0000001) return;        // não mudou nada
-  if(!confirm('Mudar o imposto de '+_impFmt(IMP_PADRAO)+' para '+String(np).replace('.',',')+'%?\n\n'
-    +'Vale para TODOS os orçamentos. Os valores com imposto passam a ser calculados com a nova '
-    +'alíquota ao abrir cada orçamento (o valor final já salvo de cada um só muda quando ele for '
-    +'salvo de novo).')) return;
-  try{
-    await _impGravarPadrao(np);
-    _toastMostrar('💲 Imposto agora é '+_impFmt(IMP_PADRAO)+' — vale para todos os orçamentos.','ok',7000);
-  }catch(e){ alert('⚠️ Erro ao gravar o imposto: '+e.message); }
+  if(Math.abs(np/100-IMP)<0.0000001) return;              // não mudou nada
+  impPctManual=np;
+  IMP=np/100;
+  try{ calc(); }catch(e){}
+  marcarAlterado();
+  _impAtualizarRotulos();
+  _toastMostrar('💲 Imposto deste orçamento: '+_impFmt(IMP)
+    +(Math.abs(IMP-IMP_PADRAO)>0.0000001?' (o da empresa continua '+_impFmt(IMP_PADRAO)+')':'')
+    +'. Salve o orçamento para gravar.','ok',8000);
 }
 
 function impUsarPadrao(){
-  if(!confirm('Recalcular este orçamento com o imposto atual ('+_impFmt(IMP_PADRAO)+') no lugar de '+_impFmt(IMP)+'?\n\nOs valores com imposto vão mudar.')) return;
+  if(!confirm('Recalcular este orçamento com o imposto da empresa ('+_impFmt(IMP_PADRAO)+') no lugar de '+_impFmt(IMP)+'?\n\nOs valores com imposto vão mudar.')) return;
+  impPctManual=null;                     // volta a seguir o Admin
   IMP=IMP_PADRAO;
   calc(); marcarAlterado(); _impAtualizarRotulos();
 }
 async function impAdminRender(){
   var box=document.getElementById('imp-adm-box'); if(!box) return;
   await impostoCarregar();
-  var adm=_impPodeEditar();
+  var adm=usuarioAtual && usuarioAtual.nivel==='adm';
   box.innerHTML='<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">'
     +'<div><label style="font-size:10px">Imposto base (%)</label><br>'
     +'<input type="text" id="imp-adm-pct" inputmode="decimal" value="'+String(Math.round(IMP_PADRAO*10000)/100).replace('.',',')+'" '+(adm?'':'disabled ')
     +'style="width:110px;font-size:14px;font-weight:800;padding:6px 9px"></div>'
-    +(adm?'<button class="btn btn-r" onclick="impAdminSalvar()">💾 Salvar</button>':'<span style="font-size:11px;color:var(--text-muted)">Só a Gerência, a Diretoria ou o Administrador alteram.</span>')
+    +(adm?'<button class="btn btn-r" onclick="impAdminSalvar()">💾 Salvar</button>':'<span style="font-size:11px;color:var(--text-muted)">Só o Administrador altera o imposto da empresa.</span>')
     +'</div>'
     +'<div style="font-size:11px;color:var(--text-muted);margin-top:8px">Atual: <b>'+_impFmt(IMP_PADRAO)+'</b></div>';
 }
 async function impAdminSalvar(){
-  if(!_impPodeEditar()){ alert('🔒 Só a Gerência, a Diretoria ou o Administrador alteram o imposto.'); return; }
+  if(!usuarioAtual || usuarioAtual.nivel!=='adm'){ alert('🔒 Só o Administrador altera o imposto da empresa. Para mudar só um orçamento, use o percentual nos Totais dele.'); return; }
   var p=parseFloat(String((document.getElementById('imp-adm-pct')||{}).value||'').replace('%','').replace(',','.'));
   if(!(isFinite(p) && p>=0 && p<100)){ alert('Informe a porcentagem (ex.: 13,5).'); return; }
   if(!confirm('Mudar o imposto base para '+String(p).replace('.',',')+'%?\n\nVale para TODOS os orçamentos — novos e antigos. Os valores com imposto passam a ser calculados com a nova alíquota ao abrir cada orçamento (o valor final salvo de cada um só muda quando ele for salvo de novo).')) return;
@@ -8711,7 +8731,7 @@ async function _entrarNoSistema(email, perfil, opts){
   // Logística/Financeiro abertos por cima da tela inicial.
   try{ await _resetarEstadoOrcamento(); }catch(eReset){ console.warn('reset ao entrar:', eReset&&eReset.message); }
   _fecharTudoParaAbrirOrc();
-  usuarioAtual=u;aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);
+  usuarioAtual=u;aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';impPctManual=null;IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);
   idleAtivar(); // Iniciar contador de logout automático por inatividade
   permCarregar();
   // Sempre repopula o campo Consultor a partir do documento público de nomes.
@@ -8822,7 +8842,7 @@ async function logout(forcado){
   _saindoDoSistema=true;
   try{ _sessaoPerdidaFechar(); }catch(eSp){}
   try{await fbAuth.signOut();}catch(e7){}
-  usuarioAtual=null;aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';snapshotAnterior=null;snapshotAprovado=null;finParcelas=[];finObs='';finImposto='cimp';finNumVenda='';descDiscriminarPDF=true;(function(){var _e=document.getElementById('chk-desc-discriminar');if(_e)_e.checked=true;})();arredDiscriminarPDF=false;(function(){var _e=document.getElementById('chk-arred-discriminar');if(_e)_e.checked=false;})();comExtAtiva=true;comExtPct=0;aditivoDe=null;(function(){try{renderComissaoExterna();renderAditivoInfo();}catch(e){}})();driveIdAtual=null;driveNumAtual=null;
+  usuarioAtual=null;aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';impPctManual=null;IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';snapshotAnterior=null;snapshotAprovado=null;finParcelas=[];finObs='';finImposto='cimp';finNumVenda='';descDiscriminarPDF=true;(function(){var _e=document.getElementById('chk-desc-discriminar');if(_e)_e.checked=true;})();arredDiscriminarPDF=false;(function(){var _e=document.getElementById('chk-arred-discriminar');if(_e)_e.checked=false;})();comExtAtiva=true;comExtPct=0;aditivoDe=null;(function(){try{renderComissaoExterna();renderAditivoInfo();}catch(e){}})();driveIdAtual=null;driveNumAtual=null;
   _atualizarBtnClonar();
   // Limpa o formulário e fecha qualquer tela sobreposta — senão o próximo
   // login (ou a volta depois de uma queda de sessão) encontra o último
@@ -11083,6 +11103,7 @@ function getDadosCompletos(){
     cortesiaValor:cortesiaValor,
     cortesiaMotivo:cortesiaMotivo,
     impPct:IMP,
+    impPctManual:impPctManual,
     foraVendas:foraVendas, foraVendasMotivo:foraVendasMotivo, foraVendasPor:foraVendasPor, foraVendasEm:foraVendasEm,
     reprovMotivo:reprovMotivo,
     reprovDetalhe:reprovDetalhe,
@@ -12363,7 +12384,7 @@ function _aplicarDadosOrcamento(dados){
     if(!state[s].rows[state[s].ambAtiva])state[s].rows[state[s].ambAtiva]=[];
   });
   if(dados.form)setForm(dados.form);else setForm({});
-  aprovStatus=dados.aprovStatus||'rascunho';aprovHist=(dados.aprovHist||[]).slice();cortesiaAtiva=!!dados.cortesiaAtiva;IMP=_impDe(dados);foraVendas=!!dados.foraVendas;foraVendasMotivo=dados.foraVendasMotivo||'';foraVendasPor=dados.foraVendasPor||'';foraVendasEm=dados.foraVendasEm||'';cortesiaTipo=dados.cortesiaTipo||'patrocinio';cortesiaValor=parseFloat(dados.cortesiaValor)||0;cortesiaMotivo=dados.cortesiaMotivo||'';reprovMotivo=dados.reprovMotivo||'';reprovDetalhe=dados.reprovDetalhe||'';reprovPor=dados.reprovPor||'';reprovEm=dados.reprovEm||'';comercialStatus=dados.comercialStatus||'';comercialHist=(dados.comercialHist||[]).slice();contratoStatus=dados.contratoStatus||'';contratoHist=(dados.contratoHist||[]).slice();creditoStatus=dados.creditoStatus||'';creditoHist=(dados.creditoHist||[]).slice();montagemLiberacaoManual=!!dados.montagemLiberacaoManual;montagemLiberacaoManualHist=(dados.montagemLiberacaoManualHist||[]).slice();equipReservadoManual=!!dados.equipReservadoManual;atividades=(dados.atividades||[]).slice();followupData=dados.followupData||'';orcAtualGoogleAgenda=Object.assign({},dados.googleAgenda||{});anexosOrc=(dados.anexos||[]).map(function(a){return Object.assign({},a);});orcCriadoEmISO=dados.criadoEmISO||'';snapshotAnterior=dados.snapshotAnterior||null;snapshotAprovado=dados.snapshotAprovado||null;finParcelas=(dados.finParcelas||[]).map(function(p){return Object.assign({},p);});finObs=dados.finObs||'';finImposto=dados.finImposto||'cimp';finNumVenda=dados.finNumVenda||'';_bvStorage=parseFloat(dados.form&&dados.form['f-bv'])||0;
+  aprovStatus=dados.aprovStatus||'rascunho';aprovHist=(dados.aprovHist||[]).slice();cortesiaAtiva=!!dados.cortesiaAtiva;impPctManual=_impManualDe(dados);IMP=_impDe(dados);foraVendas=!!dados.foraVendas;foraVendasMotivo=dados.foraVendasMotivo||'';foraVendasPor=dados.foraVendasPor||'';foraVendasEm=dados.foraVendasEm||'';cortesiaTipo=dados.cortesiaTipo||'patrocinio';cortesiaValor=parseFloat(dados.cortesiaValor)||0;cortesiaMotivo=dados.cortesiaMotivo||'';reprovMotivo=dados.reprovMotivo||'';reprovDetalhe=dados.reprovDetalhe||'';reprovPor=dados.reprovPor||'';reprovEm=dados.reprovEm||'';comercialStatus=dados.comercialStatus||'';comercialHist=(dados.comercialHist||[]).slice();contratoStatus=dados.contratoStatus||'';contratoHist=(dados.contratoHist||[]).slice();creditoStatus=dados.creditoStatus||'';creditoHist=(dados.creditoHist||[]).slice();montagemLiberacaoManual=!!dados.montagemLiberacaoManual;montagemLiberacaoManualHist=(dados.montagemLiberacaoManualHist||[]).slice();equipReservadoManual=!!dados.equipReservadoManual;atividades=(dados.atividades||[]).slice();followupData=dados.followupData||'';orcAtualGoogleAgenda=Object.assign({},dados.googleAgenda||{});anexosOrc=(dados.anexos||[]).map(function(a){return Object.assign({},a);});orcCriadoEmISO=dados.criadoEmISO||'';snapshotAnterior=dados.snapshotAnterior||null;snapshotAprovado=dados.snapshotAprovado||null;finParcelas=(dados.finParcelas||[]).map(function(p){return Object.assign({},p);});finObs=dados.finObs||'';finImposto=dados.finImposto||'cimp';finNumVenda=dados.finNumVenda||'';_bvStorage=parseFloat(dados.form&&dados.form['f-bv'])||0;
   descDiscriminarPDF=(dados.descDiscriminarPDF!==undefined)?!!dados.descDiscriminarPDF:true;
   arredDiscriminarPDF=!!dados.arredDiscriminarPDF;
   (function(){var _e=document.getElementById('chk-arred-discriminar');if(_e)_e.checked=arredDiscriminarPDF;})();
@@ -12615,7 +12636,7 @@ function carregar(input){
         if(!state[s].rows[state[s].ambAtiva])state[s].rows[state[s].ambAtiva]=[];
       });
       setForm(data.form||{});
-      aprovStatus=data.aprovStatus||'rascunho';aprovHist=data.aprovHist||[];cortesiaAtiva=!!data.cortesiaAtiva;IMP=_impDe(data);foraVendas=!!data.foraVendas;foraVendasMotivo=data.foraVendasMotivo||'';foraVendasPor=data.foraVendasPor||'';foraVendasEm=data.foraVendasEm||'';cortesiaTipo=data.cortesiaTipo||'patrocinio';cortesiaValor=parseFloat(data.cortesiaValor)||0;cortesiaMotivo=data.cortesiaMotivo||'';reprovMotivo=data.reprovMotivo||'';reprovDetalhe=data.reprovDetalhe||'';reprovPor=data.reprovPor||'';reprovEm=data.reprovEm||'';comercialStatus=data.comercialStatus||'';comercialHist=data.comercialHist||[];contratoStatus=data.contratoStatus||'';contratoHist=data.contratoHist||[];creditoStatus=data.creditoStatus||'';creditoHist=data.creditoHist||[];montagemLiberacaoManual=!!data.montagemLiberacaoManual;montagemLiberacaoManualHist=data.montagemLiberacaoManualHist||[];equipReservadoManual=!!data.equipReservadoManual;atividades=data.atividades||[];followupData=data.followupData||'';orcAtualGoogleAgenda=Object.assign({},data.googleAgenda||{});anexosOrc=(data.anexos||[]).map(function(a){return Object.assign({},a);});orcCriadoEmISO=data.criadoEmISO||'';snapshotAnterior=data.snapshotAnterior||null;snapshotAprovado=data.snapshotAprovado||null;finParcelas=data.finParcelas||[];finObs=data.finObs||'';finImposto=data.finImposto||'cimp';finNumVenda=data.finNumVenda||'';
+      aprovStatus=data.aprovStatus||'rascunho';aprovHist=data.aprovHist||[];cortesiaAtiva=!!data.cortesiaAtiva;impPctManual=_impManualDe(data);IMP=_impDe(data);foraVendas=!!data.foraVendas;foraVendasMotivo=data.foraVendasMotivo||'';foraVendasPor=data.foraVendasPor||'';foraVendasEm=data.foraVendasEm||'';cortesiaTipo=data.cortesiaTipo||'patrocinio';cortesiaValor=parseFloat(data.cortesiaValor)||0;cortesiaMotivo=data.cortesiaMotivo||'';reprovMotivo=data.reprovMotivo||'';reprovDetalhe=data.reprovDetalhe||'';reprovPor=data.reprovPor||'';reprovEm=data.reprovEm||'';comercialStatus=data.comercialStatus||'';comercialHist=data.comercialHist||[];contratoStatus=data.contratoStatus||'';contratoHist=data.contratoHist||[];creditoStatus=data.creditoStatus||'';creditoHist=data.creditoHist||[];montagemLiberacaoManual=!!data.montagemLiberacaoManual;montagemLiberacaoManualHist=data.montagemLiberacaoManualHist||[];equipReservadoManual=!!data.equipReservadoManual;atividades=data.atividades||[];followupData=data.followupData||'';orcAtualGoogleAgenda=Object.assign({},data.googleAgenda||{});anexosOrc=(data.anexos||[]).map(function(a){return Object.assign({},a);});orcCriadoEmISO=data.criadoEmISO||'';snapshotAnterior=data.snapshotAnterior||null;snapshotAprovado=data.snapshotAprovado||null;finParcelas=data.finParcelas||[];finObs=data.finObs||'';finImposto=data.finImposto||'cimp';finNumVenda=data.finNumVenda||'';
       descDiscriminarPDF=(data.descDiscriminarPDF!==undefined)?!!data.descDiscriminarPDF:true;
       var _chkDescDiscrLocal=document.getElementById('chk-desc-discriminar');if(_chkDescDiscrLocal)_chkDescDiscrLocal.checked=descDiscriminarPDF;
       _ultimoDEquipAuto=null;_ultimoDiasAuto=null;
@@ -12674,7 +12695,7 @@ async function limpar(){
   sv('orc-disp','—');
   driveIdAtual=null;driveNumAtual=null;
   _naoSalvo=false;
-  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);
+  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';impPctManual=null;IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);
   comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';
   _limparCamposComercialDOM();
   _ultimoDEquipAuto=null;_ultimoDiasAuto=null;
@@ -13119,7 +13140,7 @@ async function clonarOrcamento(){
   _bvStorage=0;var bvEl=document.getElementById('f-bv');if(bvEl)bvEl.value=''; _clienteHistLista=[];var histEl=document.getElementById('f-cliente-hist-status');if(histEl)histEl.innerHTML='';
 
   // ── Zerar aprovações, funil e financeiro
-  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);
+  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';impPctManual=null;IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);
   comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';
   _limparCamposComercialDOM();
   snapshotAnterior=null;
@@ -14317,7 +14338,7 @@ async function _resetarEstadoOrcamento(){
   var pgtoTipoReset=document.getElementById('f-pgto-tipo');if(pgtoTipoReset)pgtoTipoReset.value='padrao';
   sv('orc-disp','—');
   driveIdAtual=null;driveNumAtual=null;_naoSalvo=false;_versaoAtual=null;
-  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);
+  aprovStatus='rascunho';aprovHist=[];cortesiaAtiva=false;cortesiaTipo='patrocinio';cortesiaValor=0;cortesiaMotivo='';foraVendas=false;foraVendasMotivo='';foraVendasPor='';foraVendasEm='';impPctManual=null;IMP=(typeof IMP_PADRAO!=='undefined'?IMP_PADRAO:0.135);
   comercialStatus='';comercialHist=[];contratoStatus='';contratoHist=[];creditoStatus='';creditoHist=[];montagemLiberacaoManual=false;montagemLiberacaoManualHist=[];equipReservadoManual=false;atividades=[];followupData='';orcAtualGoogleAgenda={};anexosOrc=[];orcCriadoEmISO='';
   _limparCamposComercialDOM();
   _ultimoDEquipAuto=null;_ultimoDiasAuto=null;
