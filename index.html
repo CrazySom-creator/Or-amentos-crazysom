@@ -5784,18 +5784,23 @@ var IMP_PADRAO=0.135;      // alíquota do Admin (carregada no login)
 // específica para a mais geral:
 //  1. alíquota digitada dentro do orçamento (dados.impPctManual, em %) —
 //     decisão tomada para AQUELE evento, por tributação diferente;
-//  2. alíquota com que o orçamento foi feito (dados.impPct, em fração) —
-//     mudar o imposto da empresa hoje não mexe no que já foi elaborado,
-//     vendido ou aprovado;
+//  2. alíquota que valia na DATA em que o orçamento foi elaborado, lida da
+//     linha do tempo do Admin (config/imposto.historico) — é ela que garante
+//     que um aumento de hoje não mexe no que já foi elaborado, mesmo nos
+//     orçamentos que foram abertos e salvos depois do aumento e acabaram com
+//     a alíquota nova carimbada em dados.impPct;
+//  2b. não havendo linha do tempo, a alíquota gravada no orçamento;
 //  3. nada gravado: orçamento novo nasce com a alíquota do Admin
 //     (IMP_PADRAO); orçamento salvo antes de isto existir usa IMP_LEGADO.
 // Um clique em "Usar X%" nos Totais traz o orçamento para a alíquota atual.
 function _impDe(dados){
   var m=parseFloat(dados && dados.impPctManual);
-  if(isFinite(m) && m>=0 && m<100) return m/100;
+  if(isFinite(m) && m>=0 && m<100) return m/100;                // 1. decisão do orçamento
+  var hist=_impNaData(_impDataOrc(dados));
+  if(hist!==null) return hist;                                  // 2. alíquota da época
   var p=parseFloat(dados && dados.impPct);
-  if(isFinite(p) && p>0 && p<1) return p;
-  if(dados && (dados.form || dados.state)) return IMP_LEGADO;   // salvo antes
+  if(isFinite(p) && p>0 && p<1) return p;                       // 3. a que ficou gravada
+  if(dados && (dados.form || dados.state)) return IMP_LEGADO;   // salvo antes do campo
   return IMP_PADRAO;                                            // orçamento novo
 }
 
@@ -5813,12 +5818,56 @@ function _impManualDe(dados){
   return (isFinite(p) && p>=0 && p<100) ? p : null;
 }
 function _impFmt(v){ return String(Math.round(v*10000)/100).replace('.',',')+'%'; }
+// ── Histórico de alíquotas ────────────────────────────────────────────────
+// "os orçamentos elaborados antes da alteração de imposto não devem sofrer
+// alteração" — e o que estava gravado em cada orçamento não serve sozinho:
+// um orçamento de outubro que foi aberto e salvo depois do aumento ficou com
+// a alíquota nova carimbada. Por isso o imposto passa a ter LINHA DO TEMPO:
+// config/imposto.historico = [{pct, desde:'AAAA-MM-DD'}, ...], e cada
+// orçamento usa a alíquota que valia na data em que foi elaborado.
+var IMP_HISTORICO=[];   // ordenado por 'desde'
+
+function _impHistOrdenar(h){
+  return (h||[]).filter(function(x){
+    var p=parseFloat(x&&x.pct);
+    return isFinite(p) && p>=0 && p<100 && /^\d{4}-\d{2}-\d{2}$/.test(String(x.desde||''));
+  }).sort(function(a,b){ return String(a.desde)<String(b.desde)?-1:1; });
+}
+
+// Alíquota (fração) que valia numa data. Antes da primeira faixa, vale a
+// alíquota legada — era o que o sistema usava antes de isto existir.
+function _impNaData(iso){
+  var d=String(iso||'').substring(0,10);
+  if(!IMP_HISTORICO.length || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  var achou=null;
+  IMP_HISTORICO.forEach(function(f){ if(String(f.desde)<=d) achou=f; });
+  return achou ? achou.pct/100 : IMP_LEGADO;
+}
+
+// A data em que o orçamento foi elaborado: a de criação quando existe, senão
+// a data que está no próprio formulário.
+function _impDataOrc(dados){
+  if(!dados) return '';
+  return String(dados.criadoEmISO || (dados.form && dados.form['f-data']) || '').substring(0,10);
+}
+
 async function impostoCarregar(){
   try{
     var snap=await fbDb.collection('config').doc('imposto').get();
     if(snap.exists){
-      var p=parseFloat(snap.data().pct);
+      var d=snap.data()||{};
+      var p=parseFloat(d.pct);
       if(isFinite(p) && p>=0 && p<100) IMP_PADRAO=p/100;
+      IMP_HISTORICO=_impHistOrdenar(d.historico);
+      // Documento antigo, sem linha do tempo: monta uma a partir do que dá
+      // para saber — a alíquota legada até a data da última alteração, e a
+      // atual a partir dela. A data é conferível em Admin > 💲 Imposto.
+      if(!IMP_HISTORICO.length){
+        var desde=String(d.atualizadoEm||'').substring(0,10);
+        if(Math.abs(IMP_PADRAO-IMP_LEGADO)>0.000001 && /^\d{4}-\d{2}-\d{2}$/.test(desde)){
+          IMP_HISTORICO=[{pct:IMP_LEGADO*100, desde:'2000-01-01'},{pct:IMP_PADRAO*100, desde:desde}];
+        }
+      }
     }
   }catch(e){ console.warn('[imposto]', e&&e.message); }
   // Orçamento NOVO aberto antes de a alíquota chegar do servidor: recalcula
@@ -5866,17 +5915,67 @@ function _impPodeEditar(){
 // Grava a alíquota da empresa (config/imposto) e recalcula o que está aberto.
 // Um só caminho para os dois lugares que editam: Admin > 💲 Imposto e o
 // percentual clicável dentro do orçamento.
-async function _impGravarPadrao(p){
+// Grava a alíquota da empresa e registra a faixa na linha do tempo: a partir
+// de 'desde', vale 'p'. Os orçamentos elaborados antes continuam na faixa
+// anterior — é isto que impede um aumento de hoje de reescrever o passado.
+async function _impGravarPadrao(p, desde){
+  var hoje=new Date().toISOString().substring(0,10);
+  var dt=/^\d{4}-\d{2}-\d{2}$/.test(String(desde||'')) ? String(desde) : hoje;
+  var hist=_impHistOrdenar(IMP_HISTORICO).filter(function(f){ return String(f.desde)!==dt; });
+  // Primeira faixa registrada: a alíquota que valia até aqui fica para trás.
+  if(!hist.length && Math.abs(IMP_PADRAO-p/100)>0.000001){
+    hist.push({pct:Math.round(IMP_PADRAO*10000)/100, desde:'2000-01-01'});
+  }
+  hist.push({pct:p, desde:dt});
+  hist=_impHistOrdenar(hist);
   await fbDb.collection('config').doc('imposto').set({
     pct:p,
+    historico:hist,
     atualizadoPor:((usuarioAtual&&usuarioAtual.nome)||''),
     atualizadoEm:new Date().toISOString()
   });
   IMP_PADRAO=p/100;
-  IMP=IMP_PADRAO;
+  IMP_HISTORICO=hist;
+  // O orçamento aberto só acompanha se ainda não foi salvo.
+  if(impPctManual===null && impPctOrc===null) IMP=IMP_PADRAO;
   try{ calc(); }catch(eC){}
   _impAtualizarRotulos();
   try{ if(document.getElementById('imp-adm-box')) impAdminRender(); }catch(e){}
+}
+
+// Apaga uma faixa da linha do tempo (data errada, lançamento duplicado).
+async function impHistRemover(desde){
+  if(!usuarioAtual || usuarioAtual.nivel!=='adm'){ alert('🔒 Só o Administrador mexe na linha do tempo do imposto.'); return; }
+  if(!confirm('Remover a faixa que começa em '+_dataBR(desde)+'?\n\nOs orçamentos daquele período passam a usar a faixa anterior.')) return;
+  var hist=_impHistOrdenar(IMP_HISTORICO).filter(function(f){ return String(f.desde)!==String(desde); });
+  try{
+    await fbDb.collection('config').doc('imposto').set({
+      pct:Math.round(IMP_PADRAO*10000)/100, historico:hist,
+      atualizadoPor:((usuarioAtual&&usuarioAtual.nome)||''), atualizadoEm:new Date().toISOString()
+    });
+    IMP_HISTORICO=hist;
+    impAdminRender(); _impAtualizarRotulos();
+  }catch(e){ alert('⚠️ Erro ao remover: '+e.message); }
+}
+
+// Acrescenta uma faixa antiga (ex.: registrar que até 09/12/2026 era 13,5%).
+async function impHistAdicionar(){
+  if(!usuarioAtual || usuarioAtual.nivel!=='adm'){ alert('🔒 Só o Administrador mexe na linha do tempo do imposto.'); return; }
+  var pct=parseFloat(String((document.getElementById('imp-hist-pct')||{}).value||'').replace('%','').replace(',','.'));
+  var desde=String((document.getElementById('imp-hist-desde')||{}).value||'');
+  if(!(isFinite(pct) && pct>=0 && pct<100)){ alert('⚠️ Informe a porcentagem da faixa, como 13,5.'); return; }
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(desde)){ alert('⚠️ Informe a data em que essa alíquota passou a valer.'); return; }
+  var hist=_impHistOrdenar(IMP_HISTORICO).filter(function(f){ return String(f.desde)!==desde; });
+  hist.push({pct:pct, desde:desde});
+  hist=_impHistOrdenar(hist);
+  try{
+    await fbDb.collection('config').doc('imposto').set({
+      pct:Math.round(IMP_PADRAO*10000)/100, historico:hist,
+      atualizadoPor:((usuarioAtual&&usuarioAtual.nome)||''), atualizadoEm:new Date().toISOString()
+    });
+    IMP_HISTORICO=hist;
+    impAdminRender(); _impAtualizarRotulos();
+  }catch(e){ alert('⚠️ Erro ao gravar: '+e.message); }
 }
 
 // Clique no percentual dentro dos Totais: muda o imposto SÓ deste orçamento.
@@ -5922,7 +6021,46 @@ async function impAdminRender(){
     +'style="width:110px;font-size:14px;font-weight:800;padding:6px 9px"></div>'
     +(adm?'<button class="btn btn-r" onclick="impAdminSalvar()">💾 Salvar</button>':'<span style="font-size:11px;color:var(--text-muted)">Só o Administrador altera o imposto da empresa.</span>')
     +'</div>'
-    +'<div style="font-size:11px;color:var(--text-muted);margin-top:8px">Atual: <b>'+_impFmt(IMP_PADRAO)+'</b></div>';
+    +'<div style="font-size:11px;color:var(--text-muted);margin:8px 0 14px">Atual: <b>'+_impFmt(IMP_PADRAO)+'</b> — vale para orçamentos elaborados de agora em diante.</div>'
+    +_impHistHtml(adm);
+}
+
+// A linha do tempo que faz um orçamento de outubro continuar com o imposto de
+// outubro, mesmo que tenha sido aberto e salvo depois de um aumento.
+function _impHistHtml(adm){
+  var hist=_impHistOrdenar(IMP_HISTORICO);
+  var linhas=hist.map(function(f,i){
+    var ate=(i<hist.length-1)?_dataBR(_impDiaAntes(hist[i+1].desde)):'hoje';
+    return '<tr>'
+      +'<td style="padding:5px 8px;font-weight:800">'+String(f.pct).replace('.',',')+'%</td>'
+      +'<td style="padding:5px 8px;color:var(--text-muted)">de '+(String(f.desde)==='2000-01-01'?'sempre':_dataBR(f.desde))+' até '+ate+'</td>'
+      +(adm?'<td style="padding:5px 8px"><button onclick="impHistRemover(\''+f.desde+'\')" style="background:none;border:1px solid var(--border-strong);border-radius:4px;color:var(--text-muted);font-size:10px;padding:2px 7px;cursor:pointer">🗑</button></td>':'')
+      +'</tr>';
+  }).join('');
+  return '<div style="border-top:1px solid var(--border);padding-top:12px">'
+    +'<div style="font-size:11px;font-weight:800;margin-bottom:4px">📅 Linha do tempo do imposto</div>'
+    +'<div style="font-size:10px;color:var(--text-muted);margin-bottom:8px">Cada orçamento calcula com a alíquota que valia na data em que foi elaborado. Sem nenhuma faixa aqui, todos usam a alíquota gravada neles.</div>'
+    +(hist.length?('<table style="font-size:11px;border-collapse:collapse">'+linhas+'</table>')
+                 :'<div style="font-size:11px;color:var(--text-muted)">Nenhuma faixa registrada.</div>')
+    +(adm?('<div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:10px">'
+      +'<div><label style="font-size:10px">Alíquota (%)</label><br><input type="text" id="imp-hist-pct" inputmode="decimal" placeholder="13,5" style="width:90px;padding:5px 8px"></div>'
+      +'<div><label style="font-size:10px">A partir de</label><br><input type="date" id="imp-hist-desde" style="padding:5px 8px"></div>'
+      +'<button class="btn btn-o btn-sm" onclick="impHistAdicionar()">+ Faixa</button>'
+      +'</div>'):'')
+    +'</div>';
+}
+
+// AAAA-MM-DD → DD/MM/AAAA
+function _dataBR(iso){
+  var x=String(iso||'').substring(0,10).split('-');
+  return x.length===3 ? (x[2]+'/'+x[1]+'/'+x[0]) : String(iso||'');
+}
+
+function _impDiaAntes(iso){
+  var d=new Date(String(iso)+'T12:00:00');
+  if(isNaN(d.getTime())) return iso;
+  d.setDate(d.getDate()-1);
+  return d.toISOString().substring(0,10);
 }
 async function impAdminSalvar(){
   if(!usuarioAtual || usuarioAtual.nivel!=='adm'){ alert('🔒 Só o Administrador altera o imposto da empresa. Para mudar só um orçamento, use o percentual nos Totais dele.'); return; }
