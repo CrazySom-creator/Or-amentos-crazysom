@@ -5800,7 +5800,19 @@ async function impostoCarregar(){
 function _impAtualizarRotulos(){
   var t=_impFmt(IMP);
   var a=document.getElementById('ibtn-cimp-pct'); if(a) a.textContent='Inclui '+t;
-  var b=document.getElementById('r-imp-lbl'); if(b) b.textContent='Impostos ('+t+')';
+  var b=document.getElementById('r-imp-lbl');
+  if(b){
+    // Para a Gerência/Diretoria/Admin o percentual é um botão: clicou, muda.
+    // Para os demais é texto, como sempre foi.
+    if(_impPodeEditar()){
+      b.innerHTML='Impostos (<button type="button" id="r-imp-edit" onclick="impEditarNoOrcamento()" '
+        +'title="Alterar o imposto base — vale para todos os orçamentos" '
+        +'style="background:none;border:none;border-bottom:1px dashed currentColor;color:inherit;'
+        +'font:inherit;padding:0;cursor:pointer">'+t+' ✏️</button>)';
+    } else {
+      b.textContent='Impostos ('+t+')';
+    }
+  }
   var av=document.getElementById('imp-aviso-orc');
   if(av){
     var dif=Math.abs(IMP-IMP_PADRAO)>0.00001;
@@ -5809,6 +5821,53 @@ function _impAtualizarRotulos(){
       +'<button type="button" onclick="impUsarPadrao()" style="background:#e6a700;color:#000;border:none;border-radius:4px;padding:2px 8px;font-size:10px;font-weight:800;cursor:pointer">Usar '+_impFmt(IMP_PADRAO)+'</button>';
   }
 }
+// Quem muda o imposto base: Administrador, Gerente e Diretor. Pedido do
+// Fabiano — a alíquota muda por decisão comercial/fiscal, e esperar o Admin
+// para corrigir um ponto percentual travava o fechamento do orçamento.
+function _impPodeEditar(){
+  if(!usuarioAtual) return false;
+  return ['adm','gerente','diretor'].indexOf(usuarioAtual.nivel)>=0;
+}
+
+// Grava a alíquota da empresa (config/imposto) e recalcula o que está aberto.
+// Um só caminho para os dois lugares que editam: Admin > 💲 Imposto e o
+// percentual clicável dentro do orçamento.
+async function _impGravarPadrao(p){
+  await fbDb.collection('config').doc('imposto').set({
+    pct:p,
+    atualizadoPor:((usuarioAtual&&usuarioAtual.nome)||''),
+    atualizadoEm:new Date().toISOString()
+  });
+  IMP_PADRAO=p/100;
+  IMP=IMP_PADRAO;
+  try{ calc(); }catch(eC){}
+  _impAtualizarRotulos();
+  try{ if(document.getElementById('imp-adm-box')) impAdminRender(); }catch(e){}
+}
+
+// Clique no percentual dentro dos Totais do orçamento.
+async function impEditarNoOrcamento(){
+  if(!_impPodeEditar()){
+    alert('🔒 O imposto base é alterado pela Gerência, pela Diretoria ou pelo Administrador.');
+    return;
+  }
+  var atual=String(Math.round(IMP_PADRAO*10000)/100).replace('.',',');
+  var txt=prompt('IMPOSTO BASE (%)\n\nAtenção: vale para TODOS os orçamentos, novos e antigos — '
+    +'é o mesmo percentual de Admin > 💲 Imposto.\n\nPercentual atual: '+atual+'%', atual);
+  if(txt===null) return;
+  var np=parseFloat(String(txt).replace('%','').replace(',','.').trim());
+  if(!(isFinite(np) && np>=0 && np<100)){ alert('⚠️ Informe a porcentagem, como 13,5.'); return; }
+  if(Math.abs(np/100-IMP_PADRAO)<0.0000001) return;        // não mudou nada
+  if(!confirm('Mudar o imposto de '+_impFmt(IMP_PADRAO)+' para '+String(np).replace('.',',')+'%?\n\n'
+    +'Vale para TODOS os orçamentos. Os valores com imposto passam a ser calculados com a nova '
+    +'alíquota ao abrir cada orçamento (o valor final já salvo de cada um só muda quando ele for '
+    +'salvo de novo).')) return;
+  try{
+    await _impGravarPadrao(np);
+    _toastMostrar('💲 Imposto agora é '+_impFmt(IMP_PADRAO)+' — vale para todos os orçamentos.','ok',7000);
+  }catch(e){ alert('⚠️ Erro ao gravar o imposto: '+e.message); }
+}
+
 function impUsarPadrao(){
   if(!confirm('Recalcular este orçamento com o imposto atual ('+_impFmt(IMP_PADRAO)+') no lugar de '+_impFmt(IMP)+'?\n\nOs valores com imposto vão mudar.')) return;
   IMP=IMP_PADRAO;
@@ -5817,27 +5876,24 @@ function impUsarPadrao(){
 async function impAdminRender(){
   var box=document.getElementById('imp-adm-box'); if(!box) return;
   await impostoCarregar();
-  var adm=usuarioAtual && usuarioAtual.nivel==='adm';
+  var adm=_impPodeEditar();
   box.innerHTML='<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">'
     +'<div><label style="font-size:10px">Imposto base (%)</label><br>'
     +'<input type="text" id="imp-adm-pct" inputmode="decimal" value="'+String(Math.round(IMP_PADRAO*10000)/100).replace('.',',')+'" '+(adm?'':'disabled ')
     +'style="width:110px;font-size:14px;font-weight:800;padding:6px 9px"></div>'
-    +(adm?'<button class="btn btn-r" onclick="impAdminSalvar()">💾 Salvar</button>':'<span style="font-size:11px;color:var(--text-muted)">Só o Administrador altera.</span>')
+    +(adm?'<button class="btn btn-r" onclick="impAdminSalvar()">💾 Salvar</button>':'<span style="font-size:11px;color:var(--text-muted)">Só a Gerência, a Diretoria ou o Administrador alteram.</span>')
     +'</div>'
     +'<div style="font-size:11px;color:var(--text-muted);margin-top:8px">Atual: <b>'+_impFmt(IMP_PADRAO)+'</b></div>';
 }
 async function impAdminSalvar(){
-  if(!usuarioAtual || usuarioAtual.nivel!=='adm'){ alert('Só o Administrador altera o imposto.'); return; }
+  if(!_impPodeEditar()){ alert('🔒 Só a Gerência, a Diretoria ou o Administrador alteram o imposto.'); return; }
   var p=parseFloat(String((document.getElementById('imp-adm-pct')||{}).value||'').replace('%','').replace(',','.'));
   if(!(isFinite(p) && p>=0 && p<100)){ alert('Informe a porcentagem (ex.: 13,5).'); return; }
   if(!confirm('Mudar o imposto base para '+String(p).replace('.',',')+'%?\n\nVale para TODOS os orçamentos — novos e antigos. Os valores com imposto passam a ser calculados com a nova alíquota ao abrir cada orçamento (o valor final salvo de cada um só muda quando ele for salvo de novo).')) return;
   try{
-    await fbDb.collection('config').doc('imposto').set({pct:p, atualizadoPor:(usuarioAtual.nome||''), atualizadoEm:new Date().toISOString()});
-    IMP_PADRAO=p/100;
-    IMP=IMP_PADRAO; try{ calc(); }catch(eC){}
+    await _impGravarPadrao(p);
     alert('✅ Imposto base gravado: '+String(p).replace('.',',')+'%. Vale para todos os orçamentos.');
   }catch(e){ alert('⚠️ Erro ao gravar: '+e.message); }
-  impAdminRender(); _impAtualizarRotulos();
 }
 
 async function painelLedCarregar(){
