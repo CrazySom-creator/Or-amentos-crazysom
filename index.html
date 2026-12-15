@@ -2973,6 +2973,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
         <button class="btn btn-o btn-sm" onclick="escExportarJPEG()" title="Baixa a escala como imagem (JPEG), em paisagem — uma imagem por dia, do jeito que se manda no grupo da equipe">🖼️ JPEG</button>
         <button class="btn btn-o btn-sm" onclick="escExportarExcel()" title="Exporta a escala do período escolhido abaixo em CSV/Excel">📊 Excel</button>
         <button class="btn btn-o btn-sm" onclick="escAbrirOSdoEvento()" title="Buscar as OS por evento, período e consultor — marcar e imprimir em lote, para separar o material">📋 OS do evento</button>
+        <button class="btn btn-o btn-sm" onclick="escListaEquipeAbrir()" title="Lista de quem vai trabalhar no evento — marque as pessoas e os veículos e exporte em PDF ou Excel (com RG e CPF, para a portaria do local)">👷 Lista da equipe</button>
         <button class="btn btn-r btn-sm" id="esc-btn-salvar" onclick="escSalvar()" title="Grava a escala no banco">💾 Salvar</button>
         <button class="btn btn-o btn-sm" onclick="escFechar()">✕</button>
       </div>
@@ -3049,7 +3050,11 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
         <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:13px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:9px">
             <div style="font-size:12px;font-weight:900;color:var(--text)">👷 Colaboradores</div>
-            <button class="btn btn-r btn-sm" id="esc-cad-btn-equipe" onclick="escCadNovo('equipe')">➕ Novo</button>
+            <div style="display:flex;gap:6px">
+              <button class="btn btn-o btn-sm" id="esc-cad-btn-importar" onclick="escImportarEquipeEscolher()" title="Lê a planilha da equipe (.xlsx ou .csv) e completa os cadastros com RG, CPF e telefone — os dados vão para o banco, nunca para o arquivo do sistema">📥 Importar planilha</button>
+              <input type="file" id="esc-imp-file" accept=".xlsx,.xls,.csv" style="display:none" onchange="escImportarEquipeArquivo(this)">
+              <button class="btn btn-r btn-sm" id="esc-cad-btn-equipe" onclick="escCadNovo('equipe')">➕ Novo</button>
+            </div>
           </div>
           <div id="esc-cad-equipe"></div>
         </div>
@@ -31019,7 +31024,7 @@ function _escAplicarPermissoesCad(){
   var pode=_escPodeCadastrar();
   var aviso=document.getElementById('esc-aviso-cad');
   if(aviso) aviso.style.display=pode?'none':'';
-  ['esc-cad-btn-equipe','esc-cad-btn-frota'].forEach(function(id){
+  ['esc-cad-btn-equipe','esc-cad-btn-frota','esc-cad-btn-importar'].forEach(function(id){
     var b=document.getElementById(id);
     if(b) b.style.display=pode?'':'none';
   });
@@ -32286,6 +32291,418 @@ function _escFuncoesHtml(p, i){
     +'</div>';
 }
 
+
+/* ══════════════════════════════════════════════════════════════════════════
+   EQUIPE: dados cadastrais, importação da planilha e lista do evento
+   ──────────────────────────────────────────────────────────────────────────
+   Pedido do Fabiano: ter a equipe cadastrada com os dados que o cliente pede
+   na portaria (RG, CPF, telefone) e conseguir exportar, por evento, só quem
+   vai trabalhar nele — marcando os nomes e os veículos, em PDF ou Excel.
+
+   Por que a importação LÊ A PLANILHA na hora, em vez de os nomes virem
+   escritos aqui: o index.html é publicado no GitHub Pages, aberto a qualquer
+   um. CPF e RG da equipe dentro do arquivo seriam dados pessoais na web.
+   Lidos aqui, eles vão direto para o cadastro no banco, que exige login.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+var _escImpLinhas=[];   // o que foi lido do arquivo, à espera da confirmação
+
+function _escNorm(t){
+  return String(t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ').trim();
+}
+
+// Casa o nome da planilha com quem já está cadastrado. O cadastro usa apelido
+// ("Pio", "Franzen", "Posoco"), então vale como par quando o apelido é uma
+// palavra inteira do nome completo — e só quando não houver dúvida (um único
+// candidato), para nunca juntar duas pessoas diferentes sozinho.
+function _escCasarComCadastro(nomeCompleto){
+  var alvo=_escNorm(nomeCompleto);
+  if(!alvo) return -1;
+  var palavras=alvo.split(' ');
+  var cands=[];
+  ESC_EQUIPE.forEach(function(p,i){
+    var n=_escNorm(p.nomeCompleto||p.nome);
+    if(!n) return;
+    if(n===alvo){ cands.push({i:i, exato:true}); return; }
+    if(palavras.indexOf(n)>=0) cands.push({i:i, exato:false});
+  });
+  var exato=cands.filter(function(c){ return c.exato; });
+  if(exato.length===1) return exato[0].i;
+  if(cands.length===1) return cands[0].i;
+  return -1;
+}
+
+// CSV da planilha: o Excel em português salva com PONTO E VÍRGULA, o resto do
+// mundo com vírgula. O separador é descoberto pela linha que mais divide, e as
+// aspas são respeitadas (um nome com vírgula dentro não vira duas colunas).
+function _escCsvLinhas(txt){
+  var t=String(txt||'').replace(/^﻿/,'').replace(/\r\n?/g,'\n');
+  var amostra=t.split('\n').slice(0,10).join('\n');
+  var sep=((amostra.match(/;/g)||[]).length >= (amostra.match(/,/g)||[]).length) ? ';' : ',';
+  var linhas=[], campo='', linha=[], aspas=false;
+  for(var i=0;i<t.length;i++){
+    var c=t[i];
+    if(aspas){
+      if(c==='"'){ if(t[i+1]==='"'){ campo+='"'; i++; } else aspas=false; }
+      else campo+=c;
+    } else if(c==='"'){ aspas=true; }
+    else if(c===sep){ linha.push(campo); campo=''; }
+    else if(c==='\n'){ linha.push(campo); linhas.push(linha); linha=[]; campo=''; }
+    else campo+=c;
+  }
+  if(campo!=='' || linha.length){ linha.push(campo); linhas.push(linha); }
+  return linhas;
+}
+
+// Qual coluna é qual, pelo cabeçalho — a planilha da empresa tem Nome, RG,
+// CPF e Telefone/whats, mas em ordem e com acentos que podem mudar.
+function _escImpColunas(cab){
+  var idx={nome:-1, rg:-1, cpf:-1, tel:-1};
+  (cab||[]).forEach(function(c,i){
+    var n=_escNorm(c);
+    if(idx.nome<0 && /^nome/.test(n)) idx.nome=i;
+    else if(idx.rg<0 && /^rg/.test(n)) idx.rg=i;
+    else if(idx.cpf<0 && /^cpf/.test(n)) idx.cpf=i;
+    else if(idx.tel<0 && /(telefone|whats|fone|celular)/.test(n)) idx.tel=i;
+  });
+  return idx;
+}
+
+function _escImpMontar(linhas){
+  if(!linhas || !linhas.length) return [];
+  // Acha a linha de cabeçalho: a primeira que tenha uma coluna "Nome".
+  var cabIdx=-1, cols=null;
+  for(var i=0;i<Math.min(linhas.length,15);i++){
+    var c=_escImpColunas(linhas[i]);
+    if(c.nome>=0){ cabIdx=i; cols=c; break; }
+  }
+  if(cabIdx<0) return [];
+  var out=[];
+  for(var j=cabIdx+1;j<linhas.length;j++){
+    var L=linhas[j]||[];
+    var nome=String(L[cols.nome]==null?'':L[cols.nome]).trim().replace(/\s+/g,' ');
+    if(!nome || _escNorm(nome)==='nome') continue;
+    out.push({
+      nome:nome,
+      rg: cols.rg>=0 ? String(L[cols.rg]==null?'':L[cols.rg]).trim() : '',
+      cpf:cols.cpf>=0 ? String(L[cols.cpf]==null?'':L[cols.cpf]).trim() : '',
+      tel:cols.tel>=0 ? String(L[cols.tel]==null?'':L[cols.tel]).trim() : ''
+    });
+  }
+  return out;
+}
+
+// Carrega sob demanda o leitor de .xlsx — só quando o arquivo escolhido é
+// uma planilha do Excel. Em CSV nem chega a ser pedido.
+function _escCarregarLeitorXlsx(){
+  if(window.XLSX) return Promise.resolve(true);
+  return new Promise(function(ok){
+    var sc=document.createElement('script');
+    sc.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    sc.onload=function(){ ok(!!window.XLSX); };
+    sc.onerror=function(){ ok(false); };
+    document.head.appendChild(sc);
+  });
+}
+
+function escImportarEquipeEscolher(){
+  if(_escCadBloqueado()) return;
+  var inp=document.getElementById('esc-imp-file');
+  if(inp){ inp.value=''; inp.click(); }
+}
+
+async function escImportarEquipeArquivo(input){
+  var f=input && input.files && input.files[0];
+  if(!f) return;
+  var nome=String(f.name||'').toLowerCase();
+  try{
+    var linhas=[];
+    if(/\.csv$/.test(nome)){
+      var txt=await f.text();
+      linhas=_escCsvLinhas(txt);
+    } else {
+      var ok=await _escCarregarLeitorXlsx();
+      if(!ok){
+        alert('⚠️ Não consegui carregar o leitor de planilhas (sem internet ou bloqueado pela rede).\n\n'
+          +'Abra a planilha no Excel, use "Salvar como > CSV" e importe o CSV.');
+        return;
+      }
+      var buf=await f.arrayBuffer();
+      var wb=XLSX.read(buf,{type:'array'});
+      var ws=wb.Sheets[wb.SheetNames[0]];
+      linhas=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:false});
+    }
+    _escImpLinhas=_escImpMontar(linhas);
+    if(!_escImpLinhas.length){
+      alert('⚠️ Não encontrei a coluna "Nome" na planilha.\n\n'
+        +'A primeira aba precisa ter um cabeçalho com Nome e, se quiser, RG, CPF e Telefone.');
+      return;
+    }
+    escImportarEquipeAbrir();
+  }catch(e){
+    alert('⚠️ Não consegui ler a planilha: '+e.message);
+  }
+}
+
+function escImportarEquipeAbrir(){
+  var linhas=_escImpLinhas.map(function(p,idx){
+    var i=_escCasarComCadastro(p.nome);
+    var jaTem=i>=0;
+    var atual=jaTem?ESC_EQUIPE[i]:null;
+    var completos=jaTem && atual.cpf && (atual.rg||!p.rg);
+    return '<tr style="border-bottom:1px solid var(--border)">'
+      +'<td style="padding:4px 6px"><input type="checkbox" class="esc-imp-chk" data-idx="'+idx+'"'+(completos?'':' checked')+' style="width:auto;margin:0"></td>'
+      +'<td style="padding:4px 6px;font-weight:700">'+eh(p.nome)+'</td>'
+      +'<td style="padding:4px 6px;color:var(--text-muted)">'+eh(p.cpf||'—')+'</td>'
+      +'<td style="padding:4px 6px;color:var(--text-muted)">'+eh(p.tel||'—')+'</td>'
+      +'<td style="padding:4px 6px;font-size:10px">'+(jaTem
+          ? '<span style="color:#90caf9">completa <b>'+eh(atual.nome)+'</b></span>'
+          : '<span style="color:#a5d6a7">novo cadastro</span>')+'</td>'
+      +'</tr>';
+  }).join('');
+  var m=document.createElement('div');
+  m.id='esc-imp-modal';
+  m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:99500;display:flex;align-items:center;justify-content:center;padding:18px';
+  m.innerHTML='<div style="background:var(--surface);border:1px solid var(--border-strong);border-radius:10px;max-width:880px;width:100%;max-height:88vh;display:flex;flex-direction:column;padding:16px">'
+    +'<div style="font-size:14px;font-weight:900;margin-bottom:4px">📥 Importar equipe da planilha</div>'
+    +'<div style="font-size:11px;color:var(--text-muted);margin-bottom:10px">'
+    +_escImpLinhas.length+' pessoa(s) na planilha. Quem já está cadastrado recebe RG, CPF e telefone no cadastro que já existe — o apelido, a cor e as funções não mudam. Os demais entram como colaborador novo, ativo e sem função.</div>'
+    +'<div style="overflow:auto;border:1px solid var(--border);border-radius:6px">'
+    +'<table style="width:100%;font-size:11px;border-collapse:collapse">'
+    +'<thead><tr style="background:var(--surface-2);position:sticky;top:0">'
+    +'<th style="padding:5px 6px"><input type="checkbox" checked onchange="escImportarEquipeMarcarTodos(this.checked)" style="width:auto;margin:0"></th>'
+    +'<th style="padding:5px 6px;text-align:left">Nome</th><th style="padding:5px 6px;text-align:left">CPF</th>'
+    +'<th style="padding:5px 6px;text-align:left">Telefone</th><th style="padding:5px 6px;text-align:left">O que vai acontecer</th>'
+    +'</tr></thead><tbody>'+linhas+'</tbody></table></div>'
+    +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">'
+    +'<button class="btn btn-o btn-sm" onclick="document.getElementById(\'esc-imp-modal\').remove()">Cancelar</button>'
+    +'<button class="btn btn-r btn-sm" onclick="escImportarEquipeConfirmar()">📥 Importar marcados</button>'
+    +'</div></div>';
+  document.body.appendChild(m);
+}
+
+function escImportarEquipeMarcarTodos(v){
+  document.querySelectorAll('.esc-imp-chk').forEach(function(c){ c.checked=v; });
+}
+
+function escImportarEquipeConfirmar(){
+  if(_escCadBloqueado()) return;
+  var novos=0, completados=0;
+  document.querySelectorAll('.esc-imp-chk').forEach(function(c){
+    if(!c.checked) return;
+    var p=_escImpLinhas[parseInt(c.dataset.idx,10)];
+    if(!p) return;
+    var i=_escCasarComCadastro(p.nome);
+    if(i>=0){
+      // Completa o que falta e guarda o nome completo para os documentos,
+      // sem trocar o apelido que a equipe usa na escala.
+      ESC_EQUIPE[i].nomeCompleto=p.nome;
+      if(p.rg) ESC_EQUIPE[i].rg=p.rg;
+      if(p.cpf) ESC_EQUIPE[i].cpf=p.cpf;
+      if(p.tel) ESC_EQUIPE[i].tel=p.tel;
+      completados++;
+    } else {
+      ESC_EQUIPE.push({id:uid(), nome:p.nome, nomeCompleto:p.nome, funcao:'', funcoes:[],
+        rg:p.rg, cpf:p.cpf, tel:p.tel,
+        cor:ESC_CORES[ESC_EQUIPE.length%ESC_CORES.length], ativo:true});
+      novos++;
+    }
+  });
+  var m=document.getElementById('esc-imp-modal'); if(m) m.remove();
+  escRenderCadastros();
+  escSalvarCadastro('equipe');
+  _toastMostrar('👷 '+novos+' colaborador(es) novo(s) e '+completados+' cadastro(s) completado(s) com RG/CPF.','ok',8000);
+}
+
+/* ── Lista da equipe do evento ──────────────────────────────────────────── */
+
+function _escNomeDoc(p){ return (p&&(p.nomeCompleto||p.nome))||''; }
+
+function _escDiasDoPeriodo(de, ate){
+  var dias=[], d=new Date(String(de)+'T12:00:00'), fim=new Date(String(ate)+'T12:00:00');
+  if(isNaN(d.getTime())||isNaN(fim.getTime())) return [de];
+  var guarda=0;
+  while(d<=fim && guarda++<400){ dias.push(_logISO(d)); d.setDate(d.getDate()+1); }
+  return dias;
+}
+
+// Quem está escalado no período à vista — é o que já vem marcado na lista.
+function _escEscaladosNoPeriodo(){
+  var r=(typeof _escRelFaixa==='function') ? _escRelFaixa() : {de:_escData, ate:_escData};
+  var pessoas={}, veiculos={};
+  _escDiasDoPeriodo(r.de, r.ate).forEach(function(dia){
+    (escCards(dia)||[]).forEach(function(c){
+      (c.equipe||[]).forEach(function(id){ if(id) pessoas[id]=true; });
+      (c.veiculos||[]).forEach(function(v){ if(v) veiculos[v]=true; });
+    });
+  });
+  return {pessoas:pessoas, veiculos:veiculos, de:r.de, ate:r.ate};
+}
+
+function escListaEquipeAbrir(){
+  var esc=_escEscaladosNoPeriodo();
+  var ativos=ESC_EQUIPE.filter(_escAtivo);
+  var frota=ESC_FROTA.filter(_escAtivo);
+  var pessoasHtml=ativos.map(function(p){
+    var marcado=!!esc.pessoas[p.id];
+    return '<label style="display:flex;gap:7px;align-items:center;padding:5px 2px;border-bottom:1px solid var(--border);font-size:11px;cursor:pointer;text-transform:none;letter-spacing:normal;font-weight:400;color:var(--text);margin:0">'
+      +'<input type="checkbox" class="esc-lst-p" data-id="'+eh(p.id)+'"'+(marcado?' checked':'')+' style="width:auto;flex:none;margin:0">'
+      +'<span style="width:11px;height:11px;border-radius:3px;background:'+eh(p.cor||'#607d8b')+';flex:none"></span>'
+      +'<span style="flex:1"><b>'+eh(_escNomeDoc(p))+'</b>'
+      +(p.cpf?'<span style="color:var(--text-muted)"> · CPF '+eh(p.cpf)+'</span>':'<span style="color:#e6a700"> · sem CPF</span>')
+      +'</span>'
+      +(marcado?'<span style="font-size:9px;color:#a5d6a7;font-weight:800">escalado</span>':'')
+      +'</label>';
+  }).join('')||'<div style="font-size:11px;color:var(--text-muted)">Nenhum colaborador ativo.</div>';
+  var frotaHtml=frota.map(function(v){
+    var marcado=!!esc.veiculos[v.id];
+    return '<label style="display:flex;gap:7px;align-items:center;padding:5px 2px;border-bottom:1px solid var(--border);font-size:11px;cursor:pointer;text-transform:none;letter-spacing:normal;font-weight:400;color:var(--text);margin:0">'
+      +'<input type="checkbox" class="esc-lst-v" data-id="'+eh(v.id)+'"'+(marcado?' checked':'')+' style="width:auto;flex:none;margin:0">'
+      +'<span style="flex:1"><b>'+eh(v.nome)+'</b>'+(v.placa?'<span style="color:var(--text-muted)"> · '+eh(v.placa)+'</span>':'')+'</span>'
+      +(marcado?'<span style="font-size:9px;color:#a5d6a7;font-weight:800">escalado</span>':'')
+      +'</label>';
+  }).join('')||'<div style="font-size:11px;color:var(--text-muted)">Nenhum veículo ativo.</div>';
+
+  var m=document.createElement('div');
+  m.id='esc-lst-modal';
+  m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:99500;display:flex;align-items:center;justify-content:center;padding:18px';
+  m.innerHTML='<div style="background:var(--surface);border:1px solid var(--border-strong);border-radius:10px;max-width:980px;width:100%;max-height:90vh;display:flex;flex-direction:column;padding:16px">'
+    +'<div style="font-size:14px;font-weight:900">👷 Lista da equipe do evento</div>'
+    +'<div style="font-size:11px;color:var(--text-muted);margin:3px 0 10px">'
+    +'Já vem marcado quem está escalado no período à vista ('+_dataBR(esc.de)+(esc.ate!==esc.de?' a '+_dataBR(esc.ate):'')+'). '
+    +'Marque ou desmarque à vontade — é esta lista que sai no arquivo.</div>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">'
+    +'<div style="flex:1;min-width:220px"><label style="font-size:10px;color:var(--text-dim)">Evento / cliente</label>'
+    +'<input id="esc-lst-evento" placeholder="Ex.: FIFE Gramado 2027 — Expogramado" style="width:100%;font-size:12px;padding:6px 8px"></div>'
+    +'<div><label style="font-size:10px;color:var(--text-dim)">Data</label>'
+    +'<input type="date" id="esc-lst-data" value="'+eh(esc.de)+'" style="font-size:12px;padding:6px 8px;width:160px"></div>'
+    +'<div><label style="font-size:10px;color:var(--text-dim)">Local</label>'
+    +'<input id="esc-lst-local" placeholder="Opcional" style="font-size:12px;padding:6px 8px;width:200px"></div>'
+    +'</div>'
+    +'<div style="display:grid;grid-template-columns:2fr 1fr;gap:12px;overflow:auto;flex:1">'
+    +'<div><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">'
+    +'<div style="font-size:11px;font-weight:900">👷 Colaboradores</div>'
+    +'<div><button class="btn btn-o btn-sm" onclick="escListaMarcar(\'.esc-lst-p\',true)">todos</button> '
+    +'<button class="btn btn-o btn-sm" onclick="escListaMarcar(\'.esc-lst-p\',false)">nenhum</button></div></div>'
+    +'<div style="border:1px solid var(--border);border-radius:6px;padding:6px">'+pessoasHtml+'</div></div>'
+    +'<div><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">'
+    +'<div style="font-size:11px;font-weight:900">🚐 Veículos</div>'
+    +'<div><button class="btn btn-o btn-sm" onclick="escListaMarcar(\'.esc-lst-v\',true)">todos</button> '
+    +'<button class="btn btn-o btn-sm" onclick="escListaMarcar(\'.esc-lst-v\',false)">nenhum</button></div></div>'
+    +'<div style="border:1px solid var(--border);border-radius:6px;padding:6px">'+frotaHtml+'</div></div>'
+    +'</div>'
+    +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">'
+    +'<button class="btn btn-o btn-sm" onclick="document.getElementById(\'esc-lst-modal\').remove()">Fechar</button>'
+    +'<button class="btn btn-o btn-sm" onclick="escListaExportar(\'excel\')">📊 Excel</button>'
+    +'<button class="btn btn-r btn-sm" onclick="escListaExportar(\'pdf\')">📄 PDF</button>'
+    +'</div></div>';
+  document.body.appendChild(m);
+}
+
+function escListaMarcar(sel, v){
+  document.querySelectorAll(sel).forEach(function(c){ c.checked=v; });
+}
+
+function _escListaSelecao(){
+  var ids=[], vids=[];
+  document.querySelectorAll('.esc-lst-p').forEach(function(c){ if(c.checked) ids.push(c.dataset.id); });
+  document.querySelectorAll('.esc-lst-v').forEach(function(c){ if(c.checked) vids.push(c.dataset.id); });
+  function acha(lista,id){ for(var i=0;i<lista.length;i++) if(lista[i].id===id) return lista[i]; return null; }
+  return {
+    pessoas:ids.map(function(id){ return acha(ESC_EQUIPE,id); }).filter(Boolean),
+    veiculos:vids.map(function(id){ return acha(ESC_FROTA,id); }).filter(Boolean),
+    evento:(document.getElementById('esc-lst-evento')||{}).value||'',
+    data:(document.getElementById('esc-lst-data')||{}).value||'',
+    local:(document.getElementById('esc-lst-local')||{}).value||''
+  };
+}
+
+function escListaExportar(formato){
+  var sel=_escListaSelecao();
+  if(!sel.pessoas.length && !sel.veiculos.length){
+    alert('⚠️ Marque ao menos um colaborador ou veículo para exportar.');
+    return;
+  }
+  if(formato==='excel') _escListaExcel(sel); else _escListaPDF(sel);
+}
+
+function _escListaNomeArquivo(sel, ext){
+  var ev=_escNorm(sel.evento).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').substring(0,40);
+  return 'CrazySom_Equipe'+(ev?'_'+ev:'')+(sel.data?'_'+sel.data:'')+'.'+ext;
+}
+
+function _escListaExcel(sel){
+  function esc(v){ v=String(v==null?'':v); return /[;"\n]/.test(v)?('"'+v.replace(/"/g,'""')+'"'):v; }
+  var L=[];
+  L.push(esc('EQUIPE DO EVENTO'));
+  if(sel.evento) L.push(esc('Evento')+';'+esc(sel.evento));
+  if(sel.data)   L.push(esc('Data')+';'+esc(_dataBR(sel.data)));
+  if(sel.local)  L.push(esc('Local')+';'+esc(sel.local));
+  L.push('');
+  L.push(['Nome','RG','CPF','Telefone','Função'].map(esc).join(';'));
+  sel.pessoas.forEach(function(p){
+    L.push([_escNomeDoc(p), p.rg||'', p.cpf||'', p.tel||'', _escFuncoesDe(p).join(' / ')].map(esc).join(';'));
+  });
+  if(sel.veiculos.length){
+    L.push('');
+    L.push(['Veículo','Placa'].map(esc).join(';'));
+    sel.veiculos.forEach(function(v){ L.push([v.nome||'', v.placa||''].map(esc).join(';')); });
+  }
+  var blob=new Blob(['﻿'+L.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=_escListaNomeArquivo(sel,'csv');
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  _toastMostrar('📊 Lista da equipe exportada ('+sel.pessoas.length+' pessoa(s), '+sel.veiculos.length+' veículo(s)).','ok');
+}
+
+function _escListaPDF(sel){
+  var w=window.open('','_blank');
+  if(!w){ alert('⚠️ POP-UP BLOQUEADO\n\nLibere os pop-ups deste site para gerar o PDF.'); return; }
+  var linhas=sel.pessoas.map(function(p,i){
+    return '<tr><td class="n">'+(i+1)+'</td><td><b>'+eh(_escNomeDoc(p))+'</b></td><td>'+eh(p.rg||'—')+'</td>'
+      +'<td>'+eh(p.cpf||'—')+'</td><td>'+eh(p.tel||'—')+'</td><td>'+eh(_escFuncoesDe(p).join(' / ')||'—')+'</td></tr>';
+  }).join('');
+  var veic=sel.veiculos.length?('<h3>Veículos</h3><table><thead><tr><th class="n">#</th><th>Veículo</th><th>Placa</th></tr></thead><tbody>'
+    +sel.veiculos.map(function(v,i){ return '<tr><td class="n">'+(i+1)+'</td><td><b>'+eh(v.nome||'')+'</b></td><td>'+eh(v.placa||'—')+'</td></tr>'; }).join('')
+    +'</tbody></table>'):'';
+  var cab=[sel.evento?('<div class="ev">'+eh(sel.evento)+'</div>'):'',
+           sel.data?('<div class="meta">Data: <b>'+_dataBR(sel.data)+'</b></div>'):'',
+           sel.local?('<div class="meta">Local: <b>'+eh(sel.local)+'</b></div>'):''].join('');
+  var html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>Equipe do evento</title>'
+    +'<style>'
+    +'body{font-family:Arial,Helvetica,sans-serif;color:#222;margin:0;padding:18px;font-size:12px}'
+    +'h1{font-size:17px;margin:0 0 2px;color:#c62828}h3{font-size:13px;margin:18px 0 6px}'
+    +'.ev{font-size:14px;font-weight:bold;margin-top:6px}.meta{font-size:11px;color:#555}'
+    +'table{width:100%;border-collapse:collapse;margin-top:8px}'
+    +'th{background:#eee;text-align:left;font-size:10px;text-transform:uppercase;padding:5px 6px;border:1px solid #ccc}'
+    +'td{padding:5px 6px;border:1px solid #ddd}.n{width:26px;text-align:center;color:#777}'
+    +'tr:nth-child(even) td{background:#fafafa}'
+    +'.rodape{margin-top:16px;font-size:10px;color:#777}'
+    +'.ass{margin-top:26px;font-size:11px}.ass div{margin-top:26px;border-top:1px solid #999;width:260px;padding-top:3px;color:#555}'
+    +'</style></head><body>'
+    +'<div id="pw">'
+    +'<h1>CRAZY SOM — EQUIPE DO EVENTO</h1>'+cab
+    +'<table><thead><tr><th class="n">#</th><th>Nome</th><th>RG</th><th>CPF</th><th>Telefone</th><th>Função</th></tr></thead>'
+    +'<tbody>'+linhas+'</tbody></table>'
+    +veic
+    +'<div class="rodape">'+sel.pessoas.length+' colaborador(es)'+(sel.veiculos.length?' · '+sel.veiculos.length+' veículo(s)':'')
+    +' · emitido em '+new Date().toLocaleDateString('pt-BR')+'</div>'
+    +'<div class="ass">Responsável pela equipe:<div></div></div>'
+    +'</div>'
+    +'<scr'+'ipt src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></scr'+'ipt>'
+    +'<scr'+'ipt>window.onload=function(){'
+    +'if(typeof html2pdf!=="function"){document.body.insertAdjacentHTML("afterbegin",'
+    +'"<div style=\'background:#fdecea;padding:8px;font-size:12px\'>Nao consegui carregar o gerador de PDF. Use Ctrl+P para imprimir esta pagina.</div>");return;}'
+    +'html2pdf().set({margin:[10,10,12,10],filename:'+JSON.stringify(_escListaNomeArquivo(sel,'pdf'))+','
+    +'image:{type:"jpeg",quality:.96},html2canvas:{scale:2,useCORS:true},'
+    +'jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},pagebreak:{mode:["css","legacy"],avoid:["tr"]}})'
+    +'.from(document.getElementById("pw")).save();};</scr'+'ipt>'
+    +'</body></html>';
+  w.document.open(); w.document.write(html); w.document.close();
+  _toastMostrar('📄 Gerando o PDF da equipe ('+sel.pessoas.length+' pessoa(s)).','ok');
+}
+
 function escRenderCadastros(){
   var e=document.getElementById('esc-cad-equipe');
   if(e){
@@ -32296,6 +32713,13 @@ function escRenderCadastros(){
         +_escFuncoesHtml(p,i)
         +'<label style="font-size:9px;color:var(--text-dim);display:flex;align-items:center;gap:3px;white-space:nowrap"><input type="checkbox"'+(_escAtivo(p)?' checked':'')+' onchange="escCadSet(\'equipe\','+i+',\'ativo\',this.checked)"> ativo</label>'
         +'<span onclick="escCadExcluir(\'equipe\','+i+')" title="Excluir do cadastro" style="cursor:pointer;color:#ff8a8a;font-weight:900">✕</span>'
+        +'</div>'
+        // Dados que o cliente pede na portaria do evento — ficam aqui e saem
+        // na 👷 Lista da equipe.
+        +'<div style="display:flex;gap:5px;align-items:center;margin:-2px 0 9px 36px;opacity:'+(_escAtivo(p)?1:.45)+'">'
+        +'<input value="'+eh(p.rg||'')+'" oninput="escCadSet(\'equipe\','+i+',\'rg\',this.value)" placeholder="RG" style="flex:1;min-width:0;font-size:10px;padding:4px 6px">'
+        +'<input value="'+eh(p.cpf||'')+'" oninput="escCadSet(\'equipe\','+i+',\'cpf\',this.value)" placeholder="CPF" style="flex:1;min-width:0;font-size:10px;padding:4px 6px">'
+        +'<input value="'+eh(p.tel||'')+'" oninput="escCadSet(\'equipe\','+i+',\'tel\',this.value)" placeholder="Telefone" style="flex:1;min-width:0;font-size:10px;padding:4px 6px">'
         +'</div>';
     }).join(''):'<div style="font-size:11px;color:var(--text-muted)">Nenhum colaborador cadastrado.</div>';
     // Sugestões para o campo de função (padrão + as já usadas na equipe).
