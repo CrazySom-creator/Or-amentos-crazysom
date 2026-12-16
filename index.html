@@ -143,6 +143,20 @@ body{padding-bottom:84px;}
 .pgto-aviso b{color:#fff;}
 .pgto-aviso ul{margin:5px 0 0 16px;padding:0;}
 .pgto-aviso li{margin:2px 0;}
+/* Logistica > Equipe & Frota: cadastro em colunas */
+.esc-cad-tab{width:100%;border-collapse:collapse;font-size:11px;}
+.esc-cad-tab th{text-align:left;font-size:9px;text-transform:uppercase;letter-spacing:.4px;color:var(--text-dim);font-weight:800;padding:4px 6px;border-bottom:1px solid var(--border-strong);white-space:nowrap;}
+.esc-cad-tab td{padding:6px;border-bottom:1px solid var(--border);vertical-align:middle;color:var(--text);}
+.esc-cad-tab tbody tr:hover td{background:var(--surface);}
+.esc-cad-cor{display:inline-block;width:13px;height:13px;border-radius:4px;border:1px solid var(--border-strong);}
+.esc-cad-sub{font-size:9.5px;color:var(--text-dim);margin-top:1px;}
+.esc-cad-chip{display:inline-block;background:var(--surface-3);border:1px solid var(--border-strong);border-radius:10px;padding:1px 7px;font-size:10px;white-space:nowrap;margin:1px 0;}
+.esc-cad-vazio{color:var(--text-dim);}
+.esc-cad-acao{cursor:pointer;padding:2px 5px;border-radius:4px;font-size:12px;}
+.esc-cad-acao:hover{background:var(--surface-3);}
+@media(max-width:900px){.esc-cad-grid{grid-template-columns:1fr!important}}
+.esc-cad-del{color:#ff8a8a;font-weight:900;}
+@media(max-width:700px){.esc-cad-tab th:nth-child(4),.esc-cad-tab td:nth-child(4),.esc-cad-tab th:nth-child(6),.esc-cad-tab td:nth-child(6){display:none}}
 /* Logistica: marcador de OS com Liberacao de Montagem pendente */
 .log-pend-chip{font-size:9px;font-weight:800;padding:2px 8px;border-radius:10px;background:#4a0d0d;color:#ff8a8a;border:1px solid #c62828;white-space:nowrap;}
 /* ── Apresentacao Gerencial: conferencia dos slides na tela ── */
@@ -3046,7 +3060,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       <div id="esc-aviso-cad" style="display:none;background:rgba(144,202,249,.1);border:1px solid #1565c0;border-radius:6px;padding:8px 12px;margin-bottom:10px;font-size:11px;color:#90caf9">
         🔒 <b>Somente leitura</b> — você vê quem está cadastrado, mas não pode alterar.
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px">
+      <div style="display:grid;grid-template-columns:minmax(0,2.1fr) minmax(0,1fr);gap:14px;align-items:start" class="esc-cad-grid">
         <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:13px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:9px">
             <div style="font-size:12px;font-weight:900;color:var(--text)">👷 Colaboradores</div>
@@ -31033,7 +31047,7 @@ function _escAplicarPermissoesCad(){
     var el=document.getElementById(id);
     if(!el) return;
     el.querySelectorAll('input,select').forEach(function(x){ x.disabled=true; });
-    el.querySelectorAll('span[onclick]').forEach(function(x){ x.remove(); });
+    el.querySelectorAll('.esc-cad-acao').forEach(function(x){ x.remove(); });
   });
 }
 
@@ -32704,24 +32718,41 @@ function _escListaPDF(sel){
 }
 
 function escRenderCadastros(){
+  var pode=_escPodeCadastrar();
   var e=document.getElementById('esc-cad-equipe');
   if(e){
-    e.innerHTML=ESC_EQUIPE.length?ESC_EQUIPE.map(function(p,i){
-      return '<div style="display:flex;gap:5px;align-items:center;margin-bottom:5px;opacity:'+(_escAtivo(p)?1:.45)+'">'
-        +'<input type="color" value="'+eh(p.cor||'#607d8b')+'" onchange="escCadSet(\'equipe\','+i+',\'cor\',this.value)" title="Cor do chip na escala" style="width:30px;height:28px;padding:1px;border-radius:4px">'
-        +'<input value="'+eh(p.nome)+'" oninput="escCadSet(\'equipe\','+i+',\'nome\',this.value)" placeholder="Nome" style="flex:2;min-width:0;font-size:11px;padding:5px 6px">'
-        +_escFuncoesHtml(p,i)
-        +'<label style="font-size:9px;color:var(--text-dim);display:flex;align-items:center;gap:3px;white-space:nowrap"><input type="checkbox"'+(_escAtivo(p)?' checked':'')+' onchange="escCadSet(\'equipe\','+i+',\'ativo\',this.checked)"> ativo</label>'
-        +'<span onclick="escCadExcluir(\'equipe\','+i+')" title="Excluir do cadastro" style="cursor:pointer;color:#ff8a8a;font-weight:900">✕</span>'
-        +'</div>'
-        // Dados que o cliente pede na portaria do evento — ficam aqui e saem
-        // na 👷 Lista da equipe.
-        +'<div style="display:flex;gap:5px;align-items:center;margin:-2px 0 9px 36px;opacity:'+(_escAtivo(p)?1:.45)+'">'
-        +'<input value="'+eh(p.rg||'')+'" oninput="escCadSet(\'equipe\','+i+',\'rg\',this.value)" placeholder="RG" style="flex:1;min-width:0;font-size:10px;padding:4px 6px">'
-        +'<input value="'+eh(p.cpf||'')+'" oninput="escCadSet(\'equipe\','+i+',\'cpf\',this.value)" placeholder="CPF" style="flex:1;min-width:0;font-size:10px;padding:4px 6px">'
-        +'<input value="'+eh(p.tel||'')+'" oninput="escCadSet(\'equipe\','+i+',\'tel\',this.value)" placeholder="Telefone" style="flex:1;min-width:0;font-size:10px;padding:4px 6px">'
-        +'</div>';
-    }).join(''):'<div style="font-size:11px;color:var(--text-muted)">Nenhum colaborador cadastrado.</div>';
+    // Uma linha por pessoa, em colunas: a tela antiga empilhava dois blocos
+    // por colaborador (nome/funções em cima, RG/CPF/telefone embaixo) e ficava
+    // difícil de ler. Agora o cadastro é uma tabela e a edição acontece no
+    // pop-up — o que dá espaço para cada campo ter o tamanho certo.
+    e.innerHTML=ESC_EQUIPE.length
+      ? ('<table class="esc-cad-tab">'
+        +'<thead><tr>'
+        +'<th style="width:22px"></th><th style="min-width:150px">Nome</th><th style="min-width:170px">Funções</th>'
+        +'<th style="width:108px">RG</th><th style="width:116px">CPF</th><th style="width:116px">Telefone</th>'
+        +'<th style="width:46px;text-align:center">Ativo</th><th style="width:56px"></th>'
+        +'</tr></thead><tbody>'
+        + ESC_EQUIPE.map(function(p,i){
+            var fs=_escFuncoesDe(p);
+            return '<tr style="opacity:'+(_escAtivo(p)?1:.45)+'">'
+              +'<td><span class="esc-cad-cor" style="background:'+eh(p.cor||'#607d8b')+'"></span></td>'
+              +'<td><b>'+eh(p.nome||'(sem nome)')+'</b>'
+                +((p.nomeCompleto && _escNorm(p.nomeCompleto)!==_escNorm(p.nome))
+                    ? '<div class="esc-cad-sub">'+eh(p.nomeCompleto)+'</div>' : '')+'</td>'
+              +'<td>'+(fs.length
+                  ? fs.map(function(f){ return '<span class="esc-cad-chip">'+eh(f)+'</span>'; }).join(' ')
+                  : '<span class="esc-cad-vazio">sem função</span>')+'</td>'
+              +'<td>'+(p.rg?eh(p.rg):'<span class="esc-cad-vazio">—</span>')+'</td>'
+              +'<td>'+(p.cpf?eh(p.cpf):'<span class="esc-cad-vazio">—</span>')+'</td>'
+              +'<td>'+(p.tel?eh(p.tel):'<span class="esc-cad-vazio">—</span>')+'</td>'
+              +'<td style="text-align:center">'+(_escAtivo(p)?'✅':'—')+'</td>'
+              +'<td style="text-align:right;white-space:nowrap">'
+                +(pode?'<span class="esc-cad-acao" onclick="escCadEditar(\'equipe\','+i+')" title="Editar">✏️</span>'
+                      +'<span class="esc-cad-acao esc-cad-del" onclick="escCadExcluir(\'equipe\','+i+')" title="Excluir do cadastro">✕</span>':'')
+              +'</td></tr>';
+          }).join('')
+        +'</tbody></table>')
+      : '<div style="font-size:11px;color:var(--text-muted)">Nenhum colaborador cadastrado.</div>';
     // Sugestões para o campo de função (padrão + as já usadas na equipe).
     var dl=document.getElementById('esc-funcoes-lista');
     if(!dl){ dl=document.createElement('datalist'); dl.id='esc-funcoes-lista'; document.body.appendChild(dl); }
@@ -32729,16 +32760,150 @@ function escRenderCadastros(){
   }
   var f=document.getElementById('esc-cad-frota');
   if(f){
-    f.innerHTML=ESC_FROTA.length?ESC_FROTA.map(function(v,i){
-      return '<div style="display:flex;gap:5px;align-items:center;margin-bottom:5px;opacity:'+(_escAtivo(v)?1:.45)+'">'
-        +'<input value="'+eh(v.nome)+'" oninput="escCadSet(\'frota\','+i+',\'nome\',this.value)" placeholder="Veículo" style="flex:2;min-width:0;font-size:11px;padding:5px 6px">'
-        +'<input value="'+eh(v.placa||'')+'" oninput="escCadSet(\'frota\','+i+',\'placa\',this.value)" placeholder="Placa" style="flex:1.2;min-width:0;font-size:11px;padding:5px 6px">'
-        +'<label style="font-size:9px;color:var(--text-dim);display:flex;align-items:center;gap:3px;white-space:nowrap"><input type="checkbox"'+(_escAtivo(v)?' checked':'')+' onchange="escCadSet(\'frota\','+i+',\'ativo\',this.checked)"> ativo</label>'
-        +'<span onclick="escCadExcluir(\'frota\','+i+')" title="Excluir do cadastro" style="cursor:pointer;color:#ff8a8a;font-weight:900">✕</span>'
-        +'</div>';
-    }).join(''):'<div style="font-size:11px;color:var(--text-muted)">Nenhum veículo cadastrado.</div>';
+    f.innerHTML=ESC_FROTA.length
+      ? ('<table class="esc-cad-tab">'
+        +'<thead><tr><th>Veículo</th><th style="width:110px">Placa</th>'
+        +'<th style="width:46px;text-align:center">Ativo</th><th style="width:56px"></th></tr></thead><tbody>'
+        + ESC_FROTA.map(function(v,i){
+            return '<tr style="opacity:'+(_escAtivo(v)?1:.45)+'">'
+              +'<td><b>'+eh(v.nome||'(sem nome)')+'</b></td>'
+              +'<td>'+(v.placa?eh(v.placa):'<span class="esc-cad-vazio">—</span>')+'</td>'
+              +'<td style="text-align:center">'+(_escAtivo(v)?'✅':'—')+'</td>'
+              +'<td style="text-align:right;white-space:nowrap">'
+                +(pode?'<span class="esc-cad-acao" onclick="escCadEditar(\'frota\','+i+')" title="Editar">✏️</span>'
+                      +'<span class="esc-cad-acao esc-cad-del" onclick="escCadExcluir(\'frota\','+i+')" title="Excluir do cadastro">✕</span>':'')
+              +'</td></tr>';
+          }).join('')
+        +'</tbody></table>')
+      : '<div style="font-size:11px;color:var(--text-muted)">Nenhum veículo cadastrado.</div>';
   }
   _escAplicarPermissoesCad();
+}
+
+/* ── Pop-up de cadastro (novo e edição) ───────────────────────────────────
+   Pedido do Fabiano: "quando clique em novo abra um pop up para preenchimento
+   do novo colaborador ou do novo veículo". O mesmo pop-up serve para editar —
+   assim a tabela fica só para ler, e cada campo tem espaço para ser digitado
+   com calma, inclusive no celular.                                         */
+
+var _escCadEdit=null;   // {qual, i} — i = -1 quando é cadastro novo
+
+function escCadEditar(qual, i){
+  if(_escCadBloqueado()) return;
+  _escCadAbrirModal(qual, i);
+}
+
+function escCadNovo(qual){
+  if(_escCadBloqueado()) return;
+  _escCadAbrirModal(qual, -1);
+}
+
+function _escCadAbrirModal(qual, i){
+  var novo=(i<0);
+  var lista=(qual==='equipe')?ESC_EQUIPE:ESC_FROTA;
+  var d=novo
+    ? (qual==='equipe'
+        ? {nome:'', nomeCompleto:'', funcoes:[], rg:'', cpf:'', tel:'', cor:ESC_CORES[ESC_EQUIPE.length%ESC_CORES.length], ativo:true}
+        : {nome:'', placa:'', ativo:true})
+    : lista[i];
+  if(!d) return;
+  _escCadEdit={qual:qual, i:i, funcoes:(qual==='equipe'?_escFuncoesDe(d).slice():[])};
+
+  var campos = (qual==='equipe')
+    ? '<div style="display:grid;grid-template-columns:70px 1fr;gap:10px">'
+        +'<div><label>Cor</label><input type="color" id="escf-cor" value="'+eh(d.cor||'#607d8b')+'" style="width:100%;height:36px;padding:2px"></div>'
+        +'<div><label>Nome na escala</label>'
+          +'<input id="escf-nome" value="'+eh(d.nome||'')+'" placeholder="Como aparece no card (ex.: Pio)" style="font-size:13px;padding:8px 9px"></div>'
+      +'</div>'
+      +'<div style="margin-top:9px"><label>Nome completo <span style="text-transform:none;font-weight:400">— sai na lista do evento</span></label>'
+        +'<input id="escf-completo" value="'+eh(d.nomeCompleto||'')+'" placeholder="Ex.: Edilson da Silva Pio" style="font-size:13px;padding:8px 9px"></div>'
+      +'<div style="margin-top:9px"><label>Funções</label>'
+        +'<div id="escf-funcoes-box" style="border:1px solid var(--border);border-radius:5px;padding:5px;background:var(--surface-2);display:flex;flex-wrap:wrap;gap:4px;align-items:center"></div></div>'
+      +'<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-top:9px">'
+        +'<div><label>RG</label><input id="escf-rg" value="'+eh(d.rg||'')+'" style="padding:7px 9px"></div>'
+        +'<div><label>CPF</label><input id="escf-cpf" value="'+eh(d.cpf||'')+'" placeholder="000.000.000-00" style="padding:7px 9px"></div>'
+        +'<div><label>Telefone</label><input id="escf-tel" value="'+eh(d.tel||'')+'" placeholder="(51) 99999-9999" style="padding:7px 9px"></div>'
+      +'</div>'
+    : '<div><label>Veículo</label><input id="escf-nome" value="'+eh(d.nome||'')+'" placeholder="Ex.: Hyundai HR" style="font-size:13px;padding:8px 9px"></div>'
+      +'<div style="margin-top:9px"><label>Placa</label><input id="escf-placa" value="'+eh(d.placa||'')+'" placeholder="ABC1D23" style="font-size:13px;padding:8px 9px"></div>';
+
+  var m=document.createElement('div');
+  m.id='esc-cad-modal';
+  m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:99550;display:flex;align-items:center;justify-content:center;padding:18px';
+  m.innerHTML='<div style="background:var(--surface);border:1px solid var(--border-strong);border-radius:10px;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:18px">'
+    +'<div style="font-size:14px;font-weight:900;margin-bottom:12px">'
+      +(qual==='equipe'?(novo?'👷 Novo colaborador':'✏️ Editar colaborador'):(novo?'🚐 Novo veículo':'✏️ Editar veículo'))+'</div>'
+    +campos
+    +'<label style="display:flex;align-items:center;gap:6px;margin-top:12px;text-transform:none;font-weight:400;color:var(--text);font-size:12px;cursor:pointer">'
+      +'<input type="checkbox" id="escf-ativo"'+(_escAtivo(d)?' checked':'')+' style="width:auto;margin:0"> '
+      +'Ativo <span style="color:var(--text-dim);font-size:10px">(inativo some das listas de escala, mas o histórico fica)</span></label>'
+    +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">'
+      +'<button class="btn btn-o btn-sm" onclick="escCadFecharModal()">Cancelar</button>'
+      +'<button class="btn btn-r btn-sm" onclick="escCadSalvarModal()">💾 '+(novo?'Cadastrar':'Salvar')+'</button>'
+    +'</div></div>';
+  document.body.appendChild(m);
+  if(qual==='equipe') _escCadRenderFuncoesModal();
+  setTimeout(function(){ var el=document.getElementById('escf-nome'); if(el) el.focus(); },60);
+  m.addEventListener('keydown', function(ev){
+    if(ev.key==='Escape') escCadFecharModal();
+    if(ev.key==='Enter' && ev.target && ev.target.id!=='escf-func-novo'){ ev.preventDefault(); escCadSalvarModal(); }
+  });
+}
+
+function _escCadRenderFuncoesModal(){
+  var box=document.getElementById('escf-funcoes-box');
+  if(!box || !_escCadEdit) return;
+  box.innerHTML=_escCadEdit.funcoes.map(function(f,k){
+    return '<span class="esc-cad-chip" style="font-size:11px">'+eh(f)
+      +' <span onclick="escCadFuncModalRem('+k+')" style="cursor:pointer;color:#e57373;font-weight:900">×</span></span>';
+  }).join('')
+  +'<input list="esc-funcoes-lista" id="escf-func-novo" placeholder="'+(_escCadEdit.funcoes.length?'+ função':'Escolha ou digite e tecle Enter')+'" '
+  +'onchange="escCadFuncModalAdd(this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();escCadFuncModalAdd(this.value);}" '
+  +'style="flex:1;min-width:140px;border:none;background:transparent;font-size:12px;padding:4px">';
+}
+
+function escCadFuncModalAdd(v){
+  v=String(v||'').trim();
+  if(!v || !_escCadEdit) return;
+  if(_escCadEdit.funcoes.indexOf(v)<0) _escCadEdit.funcoes.push(v);
+  _escCadRenderFuncoesModal();
+  setTimeout(function(){ var el=document.getElementById('escf-func-novo'); if(el) el.focus(); },30);
+}
+function escCadFuncModalRem(k){
+  if(!_escCadEdit) return;
+  _escCadEdit.funcoes.splice(k,1);
+  _escCadRenderFuncoesModal();
+}
+function escCadFecharModal(){
+  var m=document.getElementById('esc-cad-modal'); if(m) m.remove();
+  _escCadEdit=null;
+}
+
+function escCadSalvarModal(){
+  if(!_escCadEdit) return;
+  function v(id){ var el=document.getElementById(id); return el?String(el.value||'').trim():''; }
+  var qual=_escCadEdit.qual, i=_escCadEdit.i, novo=(i<0);
+  var nome=v('escf-nome');
+  if(!nome){ alert(qual==='equipe'?'⚠️ Informe o nome do colaborador.':'⚠️ Informe o veículo.'); return; }
+  var ativoEl=document.getElementById('escf-ativo');
+  var d = novo ? {id:uid()} : Object.assign({}, (qual==='equipe'?ESC_EQUIPE:ESC_FROTA)[i]);
+  d.nome=nome;
+  d.ativo=!ativoEl || ativoEl.checked;
+  if(qual==='equipe'){
+    d.nomeCompleto=v('escf-completo');
+    d.rg=v('escf-rg'); d.cpf=v('escf-cpf'); d.tel=v('escf-tel');
+    d.cor=v('escf-cor')||d.cor||'#607d8b';
+    d.funcoes=_escCadEdit.funcoes.slice();
+    d.funcao=d.funcoes[0]||'';          // compatível com as escalas antigas
+  } else {
+    d.placa=v('escf-placa');
+  }
+  var lista=(qual==='equipe')?ESC_EQUIPE:ESC_FROTA;
+  if(novo) lista.push(d); else lista[i]=d;
+  escCadFecharModal();
+  escRenderCadastros();
+  escSalvarCadastro(qual);
+  _toastMostrar((novo?'✅ ':'💾 ')+(qual==='equipe'?'Colaborador':'Veículo')+' "'+nome+'" '+(novo?'cadastrado':'atualizado')+'.','ok');
 }
 
 var _escCadTimer=null;
@@ -32751,14 +32916,6 @@ function escCadSet(qual,i,campo,valor){
   // por tecla.
   clearTimeout(_escCadTimer);
   _escCadTimer=setTimeout(function(){ escSalvarCadastro(qual); }, 900);
-}
-
-function escCadNovo(qual){
-  if(_escCadBloqueado()) return;
-  if(qual==='equipe') ESC_EQUIPE.push({id:uid(), nome:'', funcao:'', funcoes:[], cor:ESC_CORES[ESC_EQUIPE.length%ESC_CORES.length], ativo:true});
-  else ESC_FROTA.push({id:uid(), nome:'', placa:'', ativo:true});
-  escRenderCadastros();
-  escSalvarCadastro(qual);
 }
 
 function escCadExcluir(qual,i){
