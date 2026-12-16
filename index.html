@@ -166,6 +166,25 @@ body{padding-bottom:84px;}
 .leaddash-total td{background:var(--surface);font-weight:900;border-top:2px solid var(--border-strong);border-bottom:none;}
 .leaddash-total td small{display:block;font-size:8.5px;color:var(--text-dim);font-weight:700;}
 @media(max-width:760px){.leaddash-tab th:nth-child(3),.leaddash-tab td:nth-child(3){display:none}}
+.leaddash-mestab{width:100%;border-collapse:collapse;font-size:12px;}
+.leaddash-mestab th{text-align:center;font-size:9px;text-transform:uppercase;letter-spacing:.3px;color:var(--text-dim);font-weight:800;padding:4px 5px;border-bottom:1px solid var(--border-strong);white-space:nowrap;line-height:1.25;}
+.leaddash-mestab th.grp{text-align:left;}
+.leaddash-mestab th.val,.leaddash-mestab td.val{text-align:right;}
+.leaddash-mestab td{padding:6px 5px;border-bottom:1px solid var(--border);color:var(--text);text-align:center;white-space:nowrap;}
+.leaddash-mestab td.grp{text-align:left;white-space:normal;}
+.leaddash-mestab td.val{font-weight:800;}
+.leaddash-mestab tbody tr:hover td{background:var(--surface);}
+.leaddash-mestab .leaddash-total td{background:var(--surface);font-weight:900;border-top:2px solid var(--border-strong);border-bottom:none;}
+.leaddash-sobe{color:#2e7d32;}
+.leaddash-desce{color:#c62828;}
+.leaddash-igual{color:var(--text-dim);}
+.leaddash-delta{display:block;font-size:8.5px;font-weight:700;}
+.leaddash-mestab tbody tr:not(.leaddash-total) .leaddash-delta{opacity:.62;}
+@media(max-width:900px){.leaddash-mestab td.grp{font-size:11px}}
+.leaddash-mescab{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:9px;}
+.leaddash-mescab select{font-size:11px;padding:4px 6px;width:auto;margin:0;text-transform:none;}
+.leaddash-mescab label{font-size:10px;color:var(--text-dim);text-transform:none;font-weight:400;margin:0;display:flex;align-items:center;gap:5px;cursor:pointer;}
+.leaddash-mescab label input{width:auto;margin:0;}
 /* Logistica > Equipe & Frota: cadastro em colunas */
 .esc-cad-tab{width:100%;border-collapse:collapse;font-size:11px;}
 .esc-cad-tab th{text-align:left;font-size:9px;text-transform:uppercase;letter-spacing:.4px;color:var(--text-dim);font-weight:800;padding:4px 6px;border-bottom:1px solid var(--border-strong);white-space:nowrap;}
@@ -2984,6 +3003,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
     <div id="leaddash-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px"></div>
     <div id="leaddash-tipo" style="margin-bottom:16px"></div>
     <div id="leaddash-origem"></div>
+    <div id="leaddash-mes" style="margin-top:16px"></div>
 
     <div id="leaddash-drill" style="display:none;margin-top:14px;border:1px solid var(--border-strong);border-radius:8px;overflow:hidden">
       <div style="display:flex;justify-content:space-between;align-items:center;background:var(--surface-2);padding:8px 12px;border-bottom:1px solid var(--border-strong)">
@@ -34766,6 +34786,175 @@ function _leadDashTabela(titulo, grupos, dim){
     +'<tbody>'+linhas+rodape+'</tbody></table></div></div>';
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+   COMPARATIVO MÊS A MÊS  (pedido do Fabiano, 16/dez/2026)
+   Meses nas COLUNAS e tipo/origem nas LINHAS — é assim que se enxerga se uma
+   origem cresceu ou murchou ao longo do período, coisa que a tabela de
+   totais não mostra. A variação (▲/▼ %) compara a QUANTIDADE de orçamentos
+   do mês com a do mês imediatamente anterior da mesma linha.
+   A base é a mesma das outras tabelas (leadDashLista): orçamento aprovado,
+   sem aditivo, no período e consultor escolhidos.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+var LEADDASH_MESES3=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+var LEADDASH_DIMS={
+  tipo:  {rot:'Tipo de evento', icone:'🎪', fn:function(o){ return _leadDashTipo(o); }},
+  origem:{rot:'Origem',         icone:'📣', fn:function(o){ return _leadDashOrigem(o); }},
+  etapa: {rot:'Etapa',          icone:'🔖', fn:function(o){ return _leadDashEtapa(o); }},
+  cons:  {rot:'Consultor',      icone:'👤', fn:function(o){ return _leadDashCons(o); }}
+};
+var _leadDashDim='tipo';
+var _leadDashVar=true;
+var LEADDASH_MAX_MESES=24;   // tabela larga demais não se lê
+
+function _leadDashCons(o){ return ((o.form&&o.form['f-cons'])||'').trim() || '(sem consultor)'; }
+function _leadDashMesRot(ym){
+  var p=String(ym||'').split('-');
+  return (LEADDASH_MESES3[(+p[1])-1]||'?')+'/'+String(p[0]||'').slice(2);
+}
+function _leadDashDimFn(dim){ return (LEADDASH_DIMS[dim]||LEADDASH_DIMS.tipo).fn; }
+// Rótulo de uma chave na tela — a etapa tem nome próprio, as outras são o texto.
+function _leadDashChaveRot(dim, chave){
+  if(dim==='etapa') return (LEADDASH_SI[chave]||{label:chave}).label;
+  return chave;
+}
+
+function leadDashDim(v){ _leadDashDim=v; leadDashRenderizarMes(); }
+function leadDashVar(c){ _leadDashVar=!!c; leadDashRenderizarMes(); }
+
+// Os meses do eixo saem do PERÍODO escolhido, não dos dados: mês sem nenhum
+// orçamento precisa aparecer zerado, senão a queda some do gráfico.
+function _leadDashMesesDoPeriodo(lista, campo){
+  var de=(document.getElementById('leaddash-de')||{}).value||'';
+  var ate=(document.getElementById('leaddash-ate')||{}).value||'';
+  if(!de || !ate){
+    var ds=lista.map(function(o){ return (o.form&&o.form[campo])||''; }).filter(Boolean).sort();
+    if(!ds.length) return [];
+    de=de||ds[0]; ate=ate||ds[ds.length-1];
+  }
+  var ini=de.slice(0,7), fim=ate.slice(0,7), out=[];
+  var a=+ini.slice(0,4), m=+ini.slice(5,7);
+  for(var i=0;i<400;i++){
+    var ym=a+'-'+(m<10?'0':'')+m;
+    if(ym>fim) break;
+    out.push(ym);
+    m++; if(m>12){ m=1; a++; }
+  }
+  if(out.length>LEADDASH_MAX_MESES) out=out.slice(out.length-LEADDASH_MAX_MESES);
+  return out;
+}
+
+function _leadDashMatriz(lista, fnChave, meses, campo){
+  var ordem={}; meses.forEach(function(ym,i){ ordem[ym]=i; });
+  var mapa={};
+  function novo(k){
+    var g={chave:k, total:0, valor:0, meses:{}};
+    meses.forEach(function(ym){ g.meses[ym]={qtd:0, valor:0}; });
+    return g;
+  }
+  lista.forEach(function(o){
+    var ym=String((o.form&&o.form[campo])||'').slice(0,7);
+    if(!(ym in ordem)) return;                 // fora dos meses mostrados
+    var k=fnChave(o);
+    if(!mapa[k]) mapa[k]=novo(k);
+    var v=dashValOrc(o);
+    mapa[k].total++; mapa[k].valor+=v;
+    mapa[k].meses[ym].qtd++; mapa[k].meses[ym].valor+=v;
+  });
+  return Object.keys(mapa).map(function(k){ return mapa[k]; })
+    .sort(function(a,b){ return b.total-a.total || b.valor-a.valor; });
+}
+
+// ▲/▼ contra o mês anterior. Sem mês anterior, ou com os dois zerados, não
+// inventa variação: devolve vazio.
+function _leadDashDelta(atual, anterior, temAnterior){
+  if(!temAnterior) return '';
+  if(!anterior && !atual) return '';
+  if(!anterior) return '<span class="leaddash-delta leaddash-sobe" title="não havia nenhum no mês anterior">▲ novo</span>';
+  if(!atual) return '<span class="leaddash-delta leaddash-desce" title="zerou em relação ao mês anterior">▼ 100%</span>';
+  var p=Math.round((atual-anterior)/anterior*100);
+  if(p===0) return '<span class="leaddash-delta leaddash-igual" title="igual ao mês anterior">= 0%</span>';
+  var cls=p>0?'leaddash-sobe':'leaddash-desce';
+  return '<span class="leaddash-delta '+cls+'" title="'+anterior+' no mês anterior">'
+    +(p>0?'▲ +':'▼ ')+p+'%</span>';
+}
+
+function _leadDashTabelaMes(lista, campo){
+  var dim=_leadDashDim, D=LEADDASH_DIMS[dim]||LEADDASH_DIMS.tipo;
+  var meses=_leadDashMesesDoPeriodo(lista, campo);
+  var comValor=_leadDashMostrarValores();
+
+  var cab='<div class="leaddash-mescab">'
+    +'<div class="leaddash-tit" style="margin:0">📅 Mês a mês</div>'
+    +'<select onchange="leadDashDim(this.value)" title="O que vai nas linhas">'
+      +Object.keys(LEADDASH_DIMS).map(function(k){
+         return '<option value="'+k+'"'+(k===dim?' selected':'')+'>'+LEADDASH_DIMS[k].icone+' '+eh(LEADDASH_DIMS[k].rot)+'</option>';
+       }).join('')
+    +'</select>'
+    +'<label><input type="checkbox" onchange="leadDashVar(this.checked)"'+(_leadDashVar?' checked':'')+'> 📈 variação vs. mês anterior</label>'
+    +'<span style="font-size:10px;color:var(--text-muted)">quantidade de orçamentos'
+      +(comValor?' · valor abaixo':'')+' · clique para ver a lista</span>'
+    +'</div>';
+
+  if(!meses.length || !lista.length){
+    return '<div class="leaddash-bloco">'+cab
+      +'<div style="font-size:11px;color:var(--text-muted)">Nenhum orçamento no período escolhido.</div></div>';
+  }
+
+  var grupos=_leadDashMatriz(lista, D.fn, meses, campo);
+  var totMes={}; meses.forEach(function(ym){ totMes[ym]={qtd:0, valor:0}; });
+  var totGeral={qtd:0, valor:0};
+  grupos.forEach(function(g){
+    totGeral.qtd+=g.total; totGeral.valor+=g.valor;
+    meses.forEach(function(ym){ totMes[ym].qtd+=g.meses[ym].qtd; totMes[ym].valor+=g.meses[ym].valor; });
+  });
+
+  function cel(c, ant, temAnt, onclick, tit){
+    var dentro = c.qtd
+      ? '<span class="leaddash-cel" onclick="'+onclick+'" title="'+tit+'">'+c.qtd
+          +(comValor?'<small>'+fmtN(c.valor)+'</small>':'')+'</span>'
+      : '<span class="leaddash-zero">·</span>';
+    return '<td>'+dentro+(_leadDashVar?_leadDashDelta(c.qtd, ant, temAnt):'')+'</td>';
+  }
+
+  var linhas=grupos.map(function(g){
+    var rot=_leadDashChaveRot(dim, g.chave);
+    var cels=meses.map(function(ym,i){
+      var c=g.meses[ym];
+      var ant=i>0?g.meses[meses[i-1]].qtd:0;
+      return cel(c, ant, i>0,
+        'leadDashDrill(\''+dim+'\',\''+encodeURIComponent(g.chave)+'\',\'\',\''+ym+'\')',
+        eh(rot)+' · '+_leadDashMesRot(ym)+' — '+c.qtd+' orçamento(s), '+fmt(c.valor));
+    }).join('');
+    return '<tr><td class="grp"><b>'+eh(rot)+'</b></td>'+cels
+      +'<td class="val"><span class="leaddash-cel" onclick="leadDashDrill(\''+dim+'\',\''
+        +encodeURIComponent(g.chave)+'\',\'\',\'\')" title="'+eh(rot)+' — todo o período">'+g.total+'</span>'
+      +'<small style="display:block;font-size:8.5px;color:var(--text-dim);font-weight:700">'+fmtN(g.valor)+'</small></td></tr>';
+  }).join('');
+
+  var rodape='<tr class="leaddash-total"><td class="grp">TOTAL</td>'
+    + meses.map(function(ym,i){
+        var c=totMes[ym], ant=i>0?totMes[meses[i-1]].qtd:0;
+        return '<td>'+(c.qtd||'·')+(comValor&&c.valor?'<small style="display:block;font-size:8.5px;color:var(--text-dim)">'+fmtN(c.valor)+'</small>':'')
+          +(_leadDashVar?_leadDashDelta(c.qtd, ant, i>0):'')+'</td>';
+      }).join('')
+    +'<td class="val">'+totGeral.qtd+'<small style="display:block;font-size:8.5px;color:var(--text-dim);font-weight:700">'+fmtN(totGeral.valor)+'</small></td></tr>';
+
+  return '<div class="leaddash-bloco">'+cab
+    +'<div style="overflow:auto"><table class="leaddash-mestab">'
+    +'<thead><tr><th class="grp">'+eh(D.rot)+'</th>'
+    + meses.map(function(ym){ return '<th>'+_leadDashMesRot(ym)+'</th>'; }).join('')
+    +'<th class="val">Total</th></tr></thead>'
+    +'<tbody>'+linhas+rodape+'</tbody></table></div></div>';
+}
+
+function leadDashRenderizarMes(){
+  var alvo=document.getElementById('leaddash-mes');
+  if(!alvo) return;
+  var campo=(document.getElementById('leaddash-base')||{}).value||'f-data';
+  alvo.innerHTML=_leadDashTabelaMes(leadDashLista(), campo);
+}
+
 function leadDashRenderizar(){
   var lista=leadDashLista();
   var campo=(document.getElementById('leaddash-base')||{}).value||'f-data';
@@ -34809,18 +34998,21 @@ function leadDashRenderizar(){
     _leadDashTabela('🎪 Por tipo de evento', _leadDashAgrupar(lista,_leadDashTipo), 'tipo');
   document.getElementById('leaddash-origem').innerHTML=
     _leadDashTabela('📣 Por origem do cliente', _leadDashAgrupar(lista,_leadDashOrigem), 'origem');
+  leadDashRenderizarMes();
   var drill=document.getElementById('leaddash-drill');
   if(drill) drill.style.display='none';
 }
 
 // Lista os orçamentos de uma célula — mesmo padrão dos outros painéis:
 // clicou no número, vê quem são; clicou na linha, abre o orçamento.
-function leadDashDrill(dim, chaveEnc, etapa){
+function leadDashDrill(dim, chaveEnc, etapa, mes){
   var chave=decodeURIComponent(chaveEnc||'');
-  var fnChave=(dim==='tipo')?_leadDashTipo:_leadDashOrigem;
+  var fnChave=_leadDashDimFn(dim);
+  var campoMes=(document.getElementById('leaddash-base')||{}).value||'f-data';
   var lista=leadDashLista().filter(function(o){
     if(fnChave(o)!==chave) return false;
     if(etapa && _leadDashEtapa(o)!==etapa) return false;
+    if(mes && String((o.form&&o.form[campoMes])||'').slice(0,7)!==mes) return false;
     return true;
   });
   var campo=(document.getElementById('leaddash-base')||{}).value||'f-data';
@@ -34832,8 +35024,10 @@ function leadDashDrill(dim, chaveEnc, etapa){
   var painel=document.getElementById('leaddash-drill');
   var corpo=document.getElementById('leaddash-drill-corpo');
   var tit=document.getElementById('leaddash-drill-titulo');
-  tit.textContent=(dim==='tipo'?'🎪 ':'📣 ')+chave
-    +(etapa?(' · '+LEADDASH_SI[etapa].label.replace(/^\S+\s/,'')):' · todas as etapas')
+  var Ddrill=LEADDASH_DIMS[dim]||LEADDASH_DIMS.tipo;
+  tit.textContent=Ddrill.icone+' '+_leadDashChaveRot(dim, chave)
+    +(mes?(' · '+_leadDashMesRot(mes)):'')
+    +(etapa?(' · '+LEADDASH_SI[etapa].label.replace(/^\S+\s/,'')):(dim==='etapa'?'':' · todas as etapas'))
     +' ('+lista.length+')';
 
   if(!lista.length){
@@ -34885,6 +35079,28 @@ function leadDashExportar(){
     });
     L.push('');
   });
+  // Comparativo mês a mês, na dimensão que está na tela.
+  var campoMesX=(document.getElementById('leaddash-base')||{}).value||'f-data';
+  var mesesX=_leadDashMesesDoPeriodo(lista, campoMesX);
+  var Dx=LEADDASH_DIMS[_leadDashDim]||LEADDASH_DIMS.tipo;
+  if(mesesX.length){
+    L.push(esc('Mês a mês — por '+Dx.rot.toLowerCase()+' (quantidade de orçamentos)'));
+    L.push([Dx.rot].concat(mesesX.map(_leadDashMesRot)).concat(['Total']).map(esc).join(';'));
+    _leadDashMatriz(lista, Dx.fn, mesesX, campoMesX).forEach(function(g){
+      L.push([_leadDashChaveRot(_leadDashDim,g.chave)]
+        .concat(mesesX.map(function(ym){ return g.meses[ym].qtd; }))
+        .concat([g.total]).map(esc).join(';'));
+    });
+    L.push('');
+    L.push(esc('Mês a mês — por '+Dx.rot.toLowerCase()+' (R$)'));
+    L.push([Dx.rot].concat(mesesX.map(_leadDashMesRot)).concat(['Total']).map(esc).join(';'));
+    _leadDashMatriz(lista, Dx.fn, mesesX, campoMesX).forEach(function(g){
+      L.push([_leadDashChaveRot(_leadDashDim,g.chave)]
+        .concat(mesesX.map(function(ym){ return g.meses[ym].valor.toFixed(2).replace('.',','); }))
+        .concat([g.valor.toFixed(2).replace('.',',')]).map(esc).join(';'));
+    });
+    L.push('');
+  }
   var blob=new Blob(['﻿'+L.join('\r\n')],{type:'text/csv;charset=utf-8'});
   var a=document.createElement('a');
   a.href=URL.createObjectURL(blob);
