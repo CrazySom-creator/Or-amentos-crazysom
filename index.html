@@ -144,12 +144,28 @@ body{padding-bottom:84px;}
 .pgto-aviso ul{margin:5px 0 0 16px;padding:0;}
 .pgto-aviso li{margin:2px 0;}
 /* Dashboard de Leads: relatorios por tipo de evento e por origem */
-.leaddash-tab{width:100%;border-collapse:collapse;font-size:11px;}
-.leaddash-tab th{text-align:left;font-size:9px;text-transform:uppercase;letter-spacing:.3px;color:var(--text-dim);font-weight:800;padding:5px 7px;border-bottom:1px solid var(--border-strong);white-space:nowrap;}
-.leaddash-tab td{padding:6px 7px;border-bottom:1px solid var(--border);color:var(--text);vertical-align:middle;}
+.leaddash-bloco{background:var(--surface-2);border:1px solid var(--border);border-radius:9px;padding:13px 14px;}
+.leaddash-tit{font-size:12px;font-weight:900;margin-bottom:9px;display:flex;align-items:baseline;gap:8px;}
+.leaddash-tit span{font-size:10px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.4px;}
+.leaddash-tab{width:100%;border-collapse:collapse;font-size:12px;}
+.leaddash-tab th{text-align:center;font-size:9px;text-transform:uppercase;letter-spacing:.3px;color:var(--text-dim);font-weight:800;padding:4px 6px;border-bottom:1px solid var(--border-strong);white-space:nowrap;line-height:1.25;}
+.leaddash-tab th small{display:block;font-size:8.5px;font-weight:700;opacity:.85;}
+.leaddash-tab th.grp,.leaddash-tab td.grp{text-align:left;}
+.leaddash-tab th.val,.leaddash-tab td.val{text-align:right;}
+.leaddash-tab td{padding:7px 6px;border-bottom:1px solid var(--border);color:var(--text);vertical-align:middle;}
+.leaddash-tab td.num{text-align:center;}
+.leaddash-tab td.val{font-weight:800;white-space:nowrap;}
 .leaddash-tab tbody tr:hover td{background:var(--surface);}
-.leaddash-cel{cursor:pointer;font-weight:800;border-bottom:1px dashed currentColor;padding:1px 3px;border-radius:3px;display:inline-block;}
-.leaddash-cel:hover{background:var(--surface-3);}
+.leaddash-nome{font-weight:800;}
+.leaddash-barra{height:4px;border-radius:3px;background:var(--surface-3);margin-top:3px;max-width:190px;overflow:hidden;}
+.leaddash-barra i{display:block;height:100%;background:var(--R);opacity:.75;}
+.leaddash-cel{cursor:pointer;font-weight:800;padding:2px 7px;border-radius:5px;display:inline-block;min-width:24px;line-height:1.2;}
+.leaddash-cel:hover{background:var(--surface-3);outline:1px solid var(--border-strong);}
+.leaddash-cel small{display:block;font-size:8.5px;font-weight:700;color:var(--text-dim);}
+.leaddash-zero{color:var(--text-dim);opacity:.45;}
+.leaddash-total td{background:var(--surface);font-weight:900;border-top:2px solid var(--border-strong);border-bottom:none;}
+.leaddash-total td small{display:block;font-size:8.5px;color:var(--text-dim);font-weight:700;}
+@media(max-width:760px){.leaddash-tab th:nth-child(3),.leaddash-tab td:nth-child(3){display:none}}
 /* Logistica > Equipe & Frota: cadastro em colunas */
 .esc-cad-tab{width:100%;border-collapse:collapse;font-size:11px;}
 .esc-cad-tab th{text-align:left;font-size:9px;text-transform:uppercase;letter-spacing:.4px;color:var(--text-dim);font-weight:800;padding:4px 6px;border-bottom:1px solid var(--border-strong);white-space:nowrap;}
@@ -2960,7 +2976,9 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
           <option value="f-dia">do evento</option>
         </select>
       </div>
-      <span id="leaddash-aviso" style="font-size:10px;color:var(--text-muted);padding-bottom:7px"></span>
+      <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-dim);text-transform:none;font-weight:400;margin:0;padding-bottom:6px;cursor:pointer">
+        <input type="checkbox" id="leaddash-valores" onchange="leadDashRenderizar()" style="width:auto;margin:0"> 💰 mostrar valores nas colunas</label>
+      <span id="leaddash-aviso" style="font-size:10px;color:var(--text-muted);padding-bottom:7px;flex:1;min-width:200px;line-height:1.5"></span>
     </div>
 
     <div id="leaddash-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px"></div>
@@ -34632,12 +34650,27 @@ function leadDashPeriodo(qual){
   leadDashRenderizar();
 }
 
-// A lista do período, já filtrada — é a base dos dois relatórios e do drill.
+// Um "lead" aqui é um PEDIDO QUE ENTROU, então a base é o orçamento
+// aprovado, sem aditivo (decisão do Fabiano, 16/dez/2026):
+//  • rascunho é orçamento em elaboração, ainda não virou proposta;
+//  • aditivo (20266389/1) é complemento de um pedido que já existe — contá-lo
+//    faria o mesmo cliente aparecer como dois leads.
+// O que fica de fora é contado e mostrado na tela, para a diferença com o
+// Painel Comercial (que lista tudo) ser explicada em vez de virar dúvida.
+var _leadDashFora={rascunho:0, aditivo:0};
+
+function _leadDashAprovado(o){
+  if(o && o.st==='aprovado') return true;
+  var st=(o && o.dados && o.dados.aprovStatus)||'';
+  return st==='aprovado';
+}
+
 function leadDashLista(){
   var de=(document.getElementById('leaddash-de')||{}).value||'';
   var ate=(document.getElementById('leaddash-ate')||{}).value||'';
   var cons=(document.getElementById('leaddash-cons')||{}).value||'';
   var campo=(document.getElementById('leaddash-base')||{}).value||'f-data';
+  _leadDashFora={rascunho:0, aditivo:0};
   return _dashDadosVendas().filter(function(o){
     var f=o.form||{};
     var dt=f[campo]||'';
@@ -34645,6 +34678,8 @@ function leadDashLista(){
     if(de && dt<de) return false;
     if(ate && dt>ate) return false;
     if(cons && (f['f-cons']||'')!==cons) return false;
+    if(_ehAditivoNum(f['f-num'])){ _leadDashFora.aditivo++; return false; }
+    if(!_leadDashAprovado(o)){ _leadDashFora.rascunho++; return false; }
     return true;
   });
 }
@@ -34664,55 +34699,71 @@ function _leadDashAgrupar(lista, fnChave){
     .sort(function(a,b){ return b.total-a.total || b.valor-a.valor; });
 }
 
+function _leadDashMostrarValores(){
+  var c=document.getElementById('leaddash-valores');
+  return !!(c && c.checked);
+}
+
 function _leadDashTabela(titulo, grupos, dim){
+  var rotuloDim=(dim==='tipo'?'Tipo de evento':'Origem');
   if(!grupos.length){
-    return '<div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:14px">'
-      +'<div style="font-size:12px;font-weight:900;margin-bottom:6px">'+titulo+'</div>'
+    return '<div class="leaddash-bloco"><div class="leaddash-tit">'+titulo+'</div>'
       +'<div style="font-size:11px;color:var(--text-muted)">Nenhum orçamento no período escolhido.</div></div>';
   }
+  var comValor=_leadDashMostrarValores();
   var totGeral=grupos.reduce(function(t,g){ return t+g.total; },0);
+  var maior=grupos.reduce(function(m,g){ return Math.max(m,g.total); },0)||1;
+
+  function cel(qtd, valor, cor, titulo2, onclick){
+    if(!qtd) return '<td class="num"><span class="leaddash-zero">·</span></td>';
+    return '<td class="num"><span class="leaddash-cel" onclick="'+onclick+'" title="'+titulo2+'" style="color:'+cor+'">'
+      +qtd+(comValor?'<small>'+fmtN(valor)+'</small>':'')+'</span></td>';
+  }
+
   var linhas=grupos.map(function(g){
+    var pct=Math.round(g.total/totGeral*100);
     var cels=LEADDASH_ETAPAS.map(function(e){
       var c=g.etapas[e];
-      if(!c.qtd) return '<td style="text-align:center;color:var(--text-dim)">—</td>';
-      return '<td style="text-align:center">'
-        +'<span class="leaddash-cel" onclick="leadDashDrill(\''+dim+'\',\''+encodeURIComponent(g.chave)+'\',\''+e+'\')" '
-        +'title="Ver os orçamentos — '+eh(LEADDASH_SI[e].label)+'" '
-        +'style="color:'+LEADDASH_SI[e].cor+'">'+c.qtd
-        +'<small style="display:block;font-size:9px;color:var(--text-dim)">'+fmtN(c.valor)+'</small></span></td>';
+      return cel(c.qtd, c.valor, LEADDASH_SI[e].cor,
+        eh(LEADDASH_SI[e].label)+' — '+c.qtd+' orçamento(s), '+fmt(c.valor),
+        'leadDashDrill(\''+dim+'\',\''+encodeURIComponent(g.chave)+'\',\''+e+'\')');
     }).join('');
     return '<tr>'
-      +'<td><b>'+eh(g.chave)+'</b></td>'
-      +'<td style="text-align:center">'
-        +'<span class="leaddash-cel" onclick="leadDashDrill(\''+dim+'\',\''+encodeURIComponent(g.chave)+'\',\'\')" title="Ver todos os orçamentos deste grupo">'
-        +'<b>'+g.total+'</b><small style="display:block;font-size:9px;color:var(--text-dim)">'+Math.round(g.total/totGeral*100)+'% do total</small></span></td>'
+      +'<td class="grp"><div class="leaddash-nome">'+eh(g.chave)+'</div>'
+        +'<div class="leaddash-barra"><i style="width:'+Math.max(2,Math.round(g.total/maior*100))+'%"></i></div></td>'
+      + cel(g.total, g.valor, 'var(--text)', g.total+' orçamento(s) · '+fmt(g.valor),
+          'leadDashDrill(\''+dim+'\',\''+encodeURIComponent(g.chave)+'\',\'\')')
+      +'<td class="num" style="color:var(--text-dim);font-size:10px">'+pct+'%</td>'
       +cels
-      +'<td style="text-align:right;font-weight:800">'+fmt(g.valor)+'</td>'
+      +'<td class="val">'+fmt(g.valor)+'</td>'
       +'</tr>';
   }).join('');
+
   var tot={total:0, valor:0, etapas:{}};
   LEADDASH_ETAPAS.forEach(function(e){ tot.etapas[e]={qtd:0,valor:0}; });
   grupos.forEach(function(g){
     tot.total+=g.total; tot.valor+=g.valor;
     LEADDASH_ETAPAS.forEach(function(e){ tot.etapas[e].qtd+=g.etapas[e].qtd; tot.etapas[e].valor+=g.etapas[e].valor; });
   });
-  var rodape='<tr style="background:var(--surface-2);font-weight:900">'
-    +'<td>TOTAL</td><td style="text-align:center">'+tot.total+'</td>'
+  var rodape='<tr class="leaddash-total">'
+    +'<td class="grp">TOTAL</td><td class="num">'+tot.total+'</td><td class="num"></td>'
     +LEADDASH_ETAPAS.map(function(e){
-      return '<td style="text-align:center;color:'+LEADDASH_SI[e].cor+'">'+(tot.etapas[e].qtd||'—')
-        +'<small style="display:block;font-size:9px;color:var(--text-dim)">'+fmtN(tot.etapas[e].valor)+'</small></td>';
+      return '<td class="num" style="color:'+LEADDASH_SI[e].cor+'">'+(tot.etapas[e].qtd||'·')
+        +(comValor&&tot.etapas[e].valor?'<small>'+fmtN(tot.etapas[e].valor)+'</small>':'')+'</td>';
     }).join('')
-    +'<td style="text-align:right">'+fmt(tot.valor)+'</td></tr>';
+    +'<td class="val">'+fmt(tot.valor)+'</td></tr>';
 
-  return '<div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:13px">'
-    +'<div style="font-size:12px;font-weight:900;margin-bottom:8px">'+titulo+'</div>'
+  return '<div class="leaddash-bloco">'
+    +'<div class="leaddash-tit">'+titulo+' <span>'+grupos.length+' '+(dim==='tipo'?'tipo(s)':'origem(ns)')+'</span></div>'
     +'<div style="overflow:auto"><table class="leaddash-tab">'
-    +'<thead><tr><th>'+(dim==='tipo'?'Tipo de evento':'Origem')+'</th><th style="text-align:center">Orçamentos</th>'
-    + LEADDASH_ETAPAS.map(function(e){ return '<th style="text-align:center;color:'+LEADDASH_SI[e].cor+'">'+eh(LEADDASH_SI[e].label)+'</th>'; }).join('')
-    +'<th style="text-align:right">Valor</th></tr></thead>'
-    +'<tbody>'+linhas+rodape+'</tbody></table></div>'
-    +'<div style="font-size:10px;color:var(--text-dim);margin-top:6px">Clique em qualquer número para ver a lista de orçamentos.</div>'
-    +'</div>';
+    +'<thead><tr><th class="grp">'+rotuloDim+'</th><th class="num">Orç.</th><th class="num">%</th>'
+    + LEADDASH_ETAPAS.map(function(e){
+        var l=LEADDASH_SI[e].label;
+        return '<th class="num" style="color:'+LEADDASH_SI[e].cor+'" title="'+eh(l)+'">'+eh(l.split(' ')[0])
+          +'<small>'+eh(l.replace(/^\S+\s/,''))+'</small></th>';
+      }).join('')
+    +'<th class="val">Valor</th></tr></thead>'
+    +'<tbody>'+linhas+rodape+'</tbody></table></div></div>';
 }
 
 function leadDashRenderizar(){
@@ -34743,10 +34794,15 @@ function leadDashRenderizar(){
 
   var av=document.getElementById('leaddash-aviso');
   if(av){
-    var falta=[];
-    if(semTipo) falta.push(semTipo+' sem tipo de evento');
-    if(semOrigem) falta.push(semOrigem+' sem origem');
-    av.textContent=falta.length?('⚠️ '+falta.join(' · ')+' — aparecem na linha "(sem ...)"'):'';
+    var p1=[];
+    if(_leadDashFora.rascunho) p1.push(_leadDashFora.rascunho+' rascunho(s)');
+    if(_leadDashFora.aditivo) p1.push(_leadDashFora.aditivo+' aditivo(s)');
+    var p2=[];
+    if(semTipo) p2.push(semTipo+' sem tipo');
+    if(semOrigem) p2.push(semOrigem+' sem origem');
+    av.innerHTML='<b>Base:</b> orçamento aprovado, sem aditivo'
+      +(p1.length?' — <span title="Rascunho ainda não virou proposta; aditivo é complemento de um pedido que já existe, não um pedido novo. No Painel Comercial eles aparecem, por isso o total de lá é maior.">'+p1.join(' e ')+' do período ficaram de fora</span>':'')
+      +(p2.length?' · ⚠️ '+p2.join(' · ')+', na linha "(sem ...)"':'');
   }
 
   document.getElementById('leaddash-tipo').innerHTML=
