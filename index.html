@@ -32693,7 +32693,6 @@ function _escListaPDF(sel){
     +'td{padding:5px 6px;border:1px solid #ddd}.n{width:26px;text-align:center;color:#777}'
     +'tr:nth-child(even) td{background:#fafafa}'
     +'.rodape{margin-top:16px;font-size:10px;color:#777}'
-    +'.ass{margin-top:26px;font-size:11px}.ass div{margin-top:26px;border-top:1px solid #999;width:260px;padding-top:3px;color:#555}'
     +'</style></head><body>'
     +'<div id="pw">'
     +'<h1>CRAZY SOM — EQUIPE DO EVENTO</h1>'+cab
@@ -32702,7 +32701,6 @@ function _escListaPDF(sel){
     +veic
     +'<div class="rodape">'+sel.pessoas.length+' colaborador(es)'+(sel.veiculos.length?' · '+sel.veiculos.length+' veículo(s)':'')
     +' · emitido em '+new Date().toLocaleDateString('pt-BR')+'</div>'
-    +'<div class="ass">Responsável pela equipe:<div></div></div>'
     +'</div>'
     +'<scr'+'ipt src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></scr'+'ipt>'
     +'<scr'+'ipt>window.onload=function(){'
@@ -32745,6 +32743,9 @@ function escRenderCadastros(){
               +'<td>'+(p.rg?eh(p.rg):'<span class="esc-cad-vazio">—</span>')+'</td>'
               +'<td>'+(p.cpf?eh(p.cpf):'<span class="esc-cad-vazio">—</span>')+'</td>'
               +'<td>'+(p.tel?eh(p.tel):'<span class="esc-cad-vazio">—</span>')+'</td>'
+              +'<td style="text-align:center">'+(_eqdDocsDe(p).length
+                  ? '<span title="'+eh(_eqdDocsDe(p).map(function(x){return (x.categoria||'')+': '+x.nome;}).join(' · '))+'">📎 '+_eqdDocsDe(p).length+'</span>'
+                  : '<span class="esc-cad-vazio">—</span>')+'</td>'
               +'<td style="text-align:center">'+(_escAtivo(p)?'✅':'—')+'</td>'
               +'<td style="text-align:right;white-space:nowrap">'
                 +(pode?'<span class="esc-cad-acao" onclick="escCadEditar(\'equipe\','+i+')" title="Editar">✏️</span>'
@@ -32778,6 +32779,216 @@ function escRenderCadastros(){
       : '<div style="font-size:11px;color:var(--text-muted)">Nenhum veículo cadastrado.</div>';
   }
   _escAplicarPermissoesCad();
+}
+
+
+/* ── Documentos do colaborador (RG, CPF, NRs, ASO…) ──────────────────────
+   Pedido do Fabiano: anexar, por colaborador, os arquivos dos documentos.
+   Reaproveita o motor de anexos dos orçamentos (Storage quando existe, senão
+   o banco em pedaços), mudando só ONDE os pedaços ficam: 'anexos' e, se as
+   regras não liberarem, 'config'. A coleção 'orcamentos' fica de fora — um
+   colaborador não é orçamento e não teria onde pendurar a subcoleção.
+   Os arquivos em si NÃO entram no cadastro: ali fica só a ficha (nome do
+   arquivo, tipo, tamanho e onde está).                                    */
+
+var EQD_LOCAIS=['anexos','config'];
+var EQD_COL=null;
+var EQD_MAX_MB=8;
+var EQD_CATEGORIAS=['RG','CPF','CNH','ASO','NR-10','NR-35','NR-18','Contrato','Outro'];
+
+function _eqdDoc(col,id,i){ return _anxDoc(col,id,i,null); }
+
+async function _eqdSubirBanco(blob, id, onProgresso){
+  var b64=await _anxLerBase64(blob);
+  var total=Math.ceil(b64.length/ANX_CHUNK_B64)||1;
+  function pedaco(i){ return {anexoId:id, equipe:true, parte:i, total:total, dados:b64.substr(i*ANX_CHUNK_B64, ANX_CHUNK_B64)}; }
+  var col=EQD_COL;
+  if(col){
+    try{ await _eqdDoc(col,id,0).set(pedaco(0)); }
+    catch(e){ col=null; }
+  }
+  if(!col){
+    for(var t=0;t<EQD_LOCAIS.length && !col;t++){
+      try{ await _eqdDoc(EQD_LOCAIS[t],id,0).set(pedaco(0)); col=EQD_LOCAIS[t]; }
+      catch(e){ console.warn('[Docs equipe] sem permissão em '+EQD_LOCAIS[t], e&&(e.code||e.message)); }
+    }
+  }
+  if(!col) throw new Error('sem-lugar-para-gravar');
+  EQD_COL=col;
+  if(onProgresso) onProgresso(1/total);
+  for(var i=1;i<total;i++){
+    await _eqdDoc(col,id,i).set(pedaco(i));
+    if(onProgresso) onProgresso((i+1)/total);
+  }
+  return {partes:total, col:col};
+}
+
+async function _eqdBaixarBanco(d){
+  var cols=d.col?[d.col]:EQD_LOCAIS;
+  var ultimo=null;
+  for(var c=0;c<cols.length;c++){
+    try{
+      var partes=[];
+      for(var i=0;i<(d.partes||1);i++){
+        var snap=await _eqdDoc(cols[c], d.id, i).get();
+        if(!snap.exists) throw new Error('pedaço '+(i+1)+' não encontrado');
+        partes.push((snap.data()||{}).dados||'');
+      }
+      return _anxBase64ParaBlob(partes.join(''), d.tipo);
+    }catch(e){ ultimo=e; }
+  }
+  throw ultimo||new Error('arquivo não encontrado no servidor');
+}
+
+async function _eqdApagarBanco(d){
+  var cols=d.col?[d.col]:EQD_LOCAIS;
+  for(var c=0;c<cols.length;c++){
+    for(var i=0;i<(d.partes||1);i++){
+      try{ await _eqdDoc(cols[c], d.id, i).delete(); }catch(e){}
+    }
+  }
+}
+
+function _eqdDocsDe(p){ return (p && Array.isArray(p.docs)) ? p.docs : []; }
+
+function escDocEscolher(){
+  if(!_escCadEdit) return;
+  if(_escCadEdit.i<0){
+    alert('📎 Cadastre o colaborador primeiro\n\nClique em "Cadastrar" e depois abra o ✏️ dele para anexar os documentos — assim o arquivo já nasce ligado à pessoa certa.');
+    return;
+  }
+  var inp=document.getElementById('escf-doc-file');
+  if(inp){ inp.value=''; inp.click(); }
+}
+
+async function escDocAnexar(input){
+  var arquivos=[].slice.call((input&&input.files)||[]);
+  if(!arquivos.length) return;
+  if(!_escCadEdit || _escCadEdit.i<0){ input.value=''; return; }
+  var pessoa=ESC_EQUIPE[_escCadEdit.i];
+  if(!pessoa){ input.value=''; return; }
+  var cat=(document.getElementById('escf-doc-cat')||{}).value||'Outro';
+  var st=document.getElementById('escf-doc-status');
+  var enviados=0, falhas=[];
+
+  for(var k=0;k<arquivos.length;k++){
+    var f=arquivos[k];
+    var rotulo=(arquivos.length>1?((k+1)+'/'+arquivos.length+' '):'')+f.name;
+    try{
+      if(st) st.textContent='⏳ Preparando '+rotulo+'...';
+      if(!f.size){ falhas.push(f.name+': o navegador leu 0 byte (arquivo só na nuvem?).'); continue; }
+      var corpo=f;
+      if(_anxEhImagem(f.type,f.name)) corpo=await _anxReduzirImagem(f);
+      if(!corpo || !corpo.size){ falhas.push(f.name+': ficou vazio ao preparar.'); continue; }
+      if(corpo.size > EQD_MAX_MB*1024*1024){ falhas.push(f.name+' ('+_anxTamanho(corpo.size)+' — limite de '+EQD_MAX_MB+' MB)'); continue; }
+
+      var id='eqd_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
+      var reg={id:id, nome:f.name, tipo:f.type||'', tamanho:corpo.size, categoria:cat,
+               colaborador:pessoa.id, dataISO:new Date().toISOString(),
+               usuarioNome:(usuarioAtual&&usuarioAtual.nome)||''};
+      var prog=function(fr){ if(st) st.textContent='⏳ Enviando '+rotulo+' — '+Math.round(fr*100)+'%'; };
+
+      var foi=false;
+      if(fbStorage && ANX_VIA_STORAGE!==false){
+        try{
+          var caminho='equipe/'+pessoa.id+'/'+id+'-'+_anxNomeSeguro(f.name);
+          var url=await _anxSubirStorage(corpo, f.type, caminho, pessoa.id, f.name, prog);
+          reg.local='storage'; reg.url=url; reg.path=caminho;
+          ANX_VIA_STORAGE=true; foi=true;
+        }catch(eSt){
+          ANX_VIA_STORAGE=false;
+          console.warn('[Docs equipe] Storage indisponível, usando o banco:', (eSt&&(eSt.code||eSt.message))||eSt);
+        }
+      }
+      if(!foi){
+        if(st) st.textContent='⏳ Enviando '+rotulo+'...';
+        var r=await _eqdSubirBanco(corpo, id, prog);
+        reg.local='firestore'; reg.partes=r.partes; reg.col=r.col;
+      }
+
+      pessoa.docs=_eqdDocsDe(pessoa).concat([reg]);
+      enviados++;
+      _escCadRenderDocs();
+    }catch(e){
+      falhas.push(f.name+': '+_anxErroAmigavel(e));
+    }
+  }
+
+  input.value='';
+  if(enviados){
+    escSalvarCadastro('equipe');       // a ficha do documento vai junto do cadastro
+    escRenderCadastros();
+    if(st) st.textContent='✅ '+enviados+' documento(s) anexado(s).';
+  }
+  if(falhas.length){
+    if(st) st.textContent='⚠️ '+falhas.length+' arquivo(s) não foram anexados.';
+    alert('⚠️ NÃO FOI POSSÍVEL ANEXAR:\n\n• '+falhas.join('\n• '));
+  }
+}
+
+async function escDocAbrir(k){
+  if(!_escCadEdit || _escCadEdit.i<0) return;
+  var pessoa=ESC_EQUIPE[_escCadEdit.i];
+  var d=_eqdDocsDe(pessoa)[k];
+  if(!d) return;
+  var st=document.getElementById('escf-doc-status');
+  try{
+    if(d.local==='storage' && d.url){ window.open(d.url,'_blank','noopener'); return; }
+    if(st) st.textContent='⏳ Abrindo '+d.nome+'...';
+    var blob=await _eqdBaixarBanco(d);
+    var url=URL.createObjectURL(blob);
+    var w=window.open(url,'_blank','noopener');
+    if(!w){
+      var a=document.createElement('a'); a.href=url; a.download=d.nome;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    }
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+    if(st) st.textContent='';
+  }catch(e){
+    if(st) st.textContent='';
+    alert('⚠️ Não consegui abrir o documento: '+_anxErroAmigavel(e));
+  }
+}
+
+async function escDocExcluir(k){
+  if(_escCadBloqueado()) return;
+  if(!_escCadEdit || _escCadEdit.i<0) return;
+  var pessoa=ESC_EQUIPE[_escCadEdit.i];
+  var docs=_eqdDocsDe(pessoa);
+  var d=docs[k];
+  if(!d) return;
+  if(!confirm('Excluir o documento "'+d.nome+'" ('+(d.categoria||'')+') de '+(pessoa.nome||'')+'?\n\nO arquivo é apagado do servidor e não volta.')) return;
+  try{
+    if(d.local==='storage' && d.path && fbStorage){ try{ await fbStorage.ref().child(d.path).delete(); }catch(e){} }
+    else await _eqdApagarBanco(d);
+  }catch(e){}
+  docs.splice(k,1);
+  pessoa.docs=docs;
+  _escCadRenderDocs();
+  escSalvarCadastro('equipe');
+  escRenderCadastros();
+}
+
+function _escCadRenderDocs(){
+  var box=document.getElementById('escf-docs-lista');
+  if(!box || !_escCadEdit) return;
+  if(_escCadEdit.i<0){
+    box.innerHTML='<div style="font-size:10.5px;color:var(--text-dim)">Cadastre o colaborador para poder anexar os documentos dele.</div>';
+    return;
+  }
+  var docs=_eqdDocsDe(ESC_EQUIPE[_escCadEdit.i]);
+  box.innerHTML=docs.length
+    ? docs.map(function(d,k){
+        return '<div style="display:flex;gap:7px;align-items:center;padding:4px 2px;border-bottom:1px solid var(--border);font-size:11px">'
+          +'<span style="font-size:14px">'+_anxIcone(d.tipo,d.nome)+'</span>'
+          +'<span class="esc-cad-chip" style="font-size:9.5px">'+eh(d.categoria||'Outro')+'</span>'
+          +'<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+eh(d.nome)+'">'+eh(d.nome)+'</span>'
+          +'<span style="color:var(--text-dim);font-size:9.5px;white-space:nowrap">'+_anxTamanho(d.tamanho||0)+'</span>'
+          +'<span class="esc-cad-acao" onclick="escDocAbrir('+k+')" title="Abrir">👁️</span>'
+          +'<span class="esc-cad-acao esc-cad-del" onclick="escDocExcluir('+k+')" title="Excluir">✕</span>'
+          +'</div>';
+      }).join('')
+    : '<div style="font-size:10.5px;color:var(--text-dim)">Nenhum documento anexado.</div>';
 }
 
 /* ── Pop-up de cadastro (novo e edição) ───────────────────────────────────
@@ -32824,6 +33035,20 @@ function _escCadAbrirModal(qual, i){
         +'<div><label>CPF</label><input id="escf-cpf" value="'+eh(d.cpf||'')+'" placeholder="000.000.000-00" style="padding:7px 9px"></div>'
         +'<div><label>Telefone</label><input id="escf-tel" value="'+eh(d.tel||'')+'" placeholder="(51) 99999-9999" style="padding:7px 9px"></div>'
       +'</div>'
+      +'<div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px">'
+        +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
+          +'<label style="margin:0">📎 Documentos <span style="text-transform:none;font-weight:400">— RG, CPF, NRs, ASO…</span></label>'
+          +'<div style="display:flex;gap:6px;align-items:center">'
+            +'<select id="escf-doc-cat" style="width:auto;font-size:11px;padding:4px 6px">'
+            + EQD_CATEGORIAS.map(function(c){ return '<option>'+eh(c)+'</option>'; }).join('')
+            +'</select>'
+            +'<button type="button" class="btn btn-o btn-sm" onclick="escDocEscolher()">📎 Anexar</button>'
+            +'<input type="file" id="escf-doc-file" multiple accept="image/*,.pdf" style="display:none" onchange="escDocAnexar(this)">'
+          +'</div>'
+        +'</div>'
+        +'<div id="escf-docs-lista" style="margin-top:6px;border:1px solid var(--border);border-radius:5px;padding:6px;background:var(--surface-2)"></div>'
+        +'<div id="escf-doc-status" style="font-size:10.5px;color:var(--text-muted);margin-top:5px;min-height:13px"></div>'
+      +'</div>'
     : '<div><label>Veículo</label><input id="escf-nome" value="'+eh(d.nome||'')+'" placeholder="Ex.: Hyundai HR" style="font-size:13px;padding:8px 9px"></div>'
       +'<div style="margin-top:9px"><label>Placa</label><input id="escf-placa" value="'+eh(d.placa||'')+'" placeholder="ABC1D23" style="font-size:13px;padding:8px 9px"></div>';
 
@@ -32842,7 +33067,7 @@ function _escCadAbrirModal(qual, i){
       +'<button class="btn btn-r btn-sm" onclick="escCadSalvarModal()">💾 '+(novo?'Cadastrar':'Salvar')+'</button>'
     +'</div></div>';
   document.body.appendChild(m);
-  if(qual==='equipe') _escCadRenderFuncoesModal();
+  if(qual==='equipe'){ _escCadRenderFuncoesModal(); _escCadRenderDocs(); }
   setTimeout(function(){ var el=document.getElementById('escf-nome'); if(el) el.focus(); },60);
   m.addEventListener('keydown', function(ev){
     if(ev.key==='Escape') escCadFecharModal();
@@ -32895,6 +33120,9 @@ function escCadSalvarModal(){
     d.cor=v('escf-cor')||d.cor||'#607d8b';
     d.funcoes=_escCadEdit.funcoes.slice();
     d.funcao=d.funcoes[0]||'';          // compatível com as escalas antigas
+    // Os documentos foram anexados direto na pessoa, enquanto o pop-up
+    // estava aberto — relê de lá para não perder o que subiu agora.
+    if(i>=0) d.docs=_eqdDocsDe(ESC_EQUIPE[i]);
   } else {
     d.placa=v('escf-placa');
   }
