@@ -143,6 +143,13 @@ body{padding-bottom:84px;}
 .pgto-aviso b{color:#fff;}
 .pgto-aviso ul{margin:5px 0 0 16px;padding:0;}
 .pgto-aviso li{margin:2px 0;}
+/* Dashboard de Leads: relatorios por tipo de evento e por origem */
+.leaddash-tab{width:100%;border-collapse:collapse;font-size:11px;}
+.leaddash-tab th{text-align:left;font-size:9px;text-transform:uppercase;letter-spacing:.3px;color:var(--text-dim);font-weight:800;padding:5px 7px;border-bottom:1px solid var(--border-strong);white-space:nowrap;}
+.leaddash-tab td{padding:6px 7px;border-bottom:1px solid var(--border);color:var(--text);vertical-align:middle;}
+.leaddash-tab tbody tr:hover td{background:var(--surface);}
+.leaddash-cel{cursor:pointer;font-weight:800;border-bottom:1px dashed currentColor;padding:1px 3px;border-radius:3px;display:inline-block;}
+.leaddash-cel:hover{background:var(--surface-3);}
 /* Logistica > Equipe & Frota: cadastro em colunas */
 .esc-cad-tab{width:100%;border-collapse:collapse;font-size:11px;}
 .esc-cad-tab th{text-align:left;font-size:9px;text-transform:uppercase;letter-spacing:.4px;color:var(--text-dim);font-weight:800;padding:4px 6px;border-bottom:1px solid var(--border-strong);white-space:nowrap;}
@@ -1027,6 +1034,11 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
     <div class="home-section-title">📈 Gestão Comercial</div>
     <div class="home-grid">
 
+      <div class="home-card blue" id="home-btn-leads" onclick="abrirDashLeads();fecharHome()">
+        <div class="home-card-ico">📊</div>
+        <div class="home-card-tit">Dashboard de Leads</div>
+        <div class="home-card-sub">Orçamentos por origem e tipo de evento, com etapa do funil</div>
+      </div>
       <div class="home-card green" id="home-btn-funil" onclick="abrirFunilHome()">
         <div class="home-card-ico">📊</div>
         <div class="home-card-title">CRM — Funil de Vendas</div>
@@ -2917,6 +2929,54 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
 <!--  pequenos ou de poucos grandes — e como isso se distribui entre          -->
 <!--  consultores, meses, clientes e tipos de evento.                         -->
 <!-- ═══════════════════════════════════════════════════════ -->
+<div class="ov" id="leaddash-ov">
+  <div class="modal-box dash-modal" style="max-width:1340px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+      <div>
+        <h2 style="margin-bottom:2px">📊 Dashboard de Leads</h2>
+        <p class="sub" id="leaddash-sub" style="margin:0">Carregando...</p>
+      </div>
+      <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-r btn-sm" onclick="leadDashAtualizar()" title="Rebusca os orçamentos do servidor">🔄 Atualizar</button>
+        <button class="btn btn-o btn-sm" onclick="leadDashExportar()" title="Exporta os dois relatórios em CSV/Excel">📊 Excel</button>
+        <button class="btn btn-o btn-sm" onclick="voltarDoModulo()">✕</button>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:9px 12px;margin-bottom:12px">
+      <div><label>De</label><input type="date" id="leaddash-de" onchange="leadDashRenderizar()" style="font-size:11px;padding:5px 7px"></div>
+      <div><label>Até</label><input type="date" id="leaddash-ate" onchange="leadDashRenderizar()" style="font-size:11px;padding:5px 7px"></div>
+      <div style="display:flex;gap:5px;padding-bottom:1px">
+        <button class="btn btn-o btn-sm" onclick="leadDashPeriodo('mes')">Este mês</button>
+        <button class="btn btn-o btn-sm" onclick="leadDashPeriodo('ano')">Este ano</button>
+        <button class="btn btn-o btn-sm" onclick="leadDashPeriodo('12m')">Últimos 12 meses</button>
+      </div>
+      <div><label>Consultor</label>
+        <select id="leaddash-cons" onchange="leadDashRenderizar()" style="font-size:11px;padding:5px 7px;min-width:150px"><option value="">Todos</option></select>
+      </div>
+      <div><label title="Por qual data o orçamento entra no período">Contar pela data</label>
+        <select id="leaddash-base" onchange="leadDashRenderizar()" style="font-size:11px;padding:5px 7px">
+          <option value="f-data">do orçamento (entrada do lead)</option>
+          <option value="f-dia">do evento</option>
+        </select>
+      </div>
+      <span id="leaddash-aviso" style="font-size:10px;color:var(--text-muted);padding-bottom:7px"></span>
+    </div>
+
+    <div id="leaddash-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px"></div>
+    <div id="leaddash-tipo" style="margin-bottom:16px"></div>
+    <div id="leaddash-origem"></div>
+
+    <div id="leaddash-drill" style="display:none;margin-top:14px;border:1px solid var(--border-strong);border-radius:8px;overflow:hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;background:var(--surface-2);padding:8px 12px;border-bottom:1px solid var(--border-strong)">
+        <div style="font-size:12px;font-weight:900" id="leaddash-drill-titulo"></div>
+        <button class="btn btn-o btn-sm" onclick="document.getElementById('leaddash-drill').style.display='none'">✕ Fechar lista</button>
+      </div>
+      <div id="leaddash-drill-corpo" style="max-height:420px;overflow:auto"></div>
+    </div>
+  </div>
+</div>
+
 <div class="ov" id="abc-ov">
   <div class="modal-box dash-modal" style="max-width:1280px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
@@ -13648,6 +13708,7 @@ var _JANELA_DESTINOS={
   aprovacoes: {nome:'Aprovações',            ov:'aprov-ov',      abrir:function(){ abrirAprovacoes(); }},
   metas:      {nome:'Metas',                 ov:'metas-ov',      abrir:function(){ abrirMetas(); }},
   abc:        {nome:'Curva ABC',             ov:'abc-ov',        abrir:function(){ abrirCurvaABC(); }},
+  leads:      {nome:'Dashboard de Leads',    ov:'leaddash-ov',   abrir:function(){ abrirDashLeads(); }},
   resultados: {nome:'Resultados',            ov:'resultados-ov', abrir:function(){ abrirResultados(); }},
   apresentacao:{nome:'Apresentação',         ov:'apres-ov',      abrir:function(){ abrirApresentacao(); }},
   conciliacao:{nome:'Conciliação de Agenda', ov:'conc-ov',       abrir:function(){ abrirConciliacao(); }},
@@ -34505,6 +34566,277 @@ function abcPorFaixa(lista){
 
 /* ── Render ───────────────────────────────────────────────────────────── */
 
+
+/* ══════════════════════════════════════════════════════════════════════════
+   DASHBOARD DE LEADS — orçamentos por ORIGEM e por TIPO DE EVENTO
+   ──────────────────────────────────────────────────────────────────────────
+   Pedido do Fabiano: "um dashboard de leads com as informações que temos no
+   sistema, mensurando número de orçamentos, classificando por tipo de evento,
+   origem, com filtro por consultor e período; relatório por tipo e relatório
+   por origem separados, mostrando quanto virou venda ganha, perdida, proposta
+   enviada, standby e em negociação — e clicando abre a lista".
+
+   Aqui o "lead" é o ORÇAMENTO: é o registro que a casa tem de cada pedido que
+   entrou. Por isso a conta padrão é pela DATA DO ORÇAMENTO (quando o pedido
+   chegou), com a opção de contar pela data do evento quando a pergunta for
+   sobre entrega.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+var LEADDASH_ETAPAS=['enviada','negociacao','standby','ganha','perdida','sem'];
+var LEADDASH_SI={
+  enviada:   {label:'📤 Proposta Enviada', cor:'#1565c0'},
+  negociacao:{label:'🤝 Em Negociação',    cor:'#546e7a'},
+  standby:   {label:'⏸️ Standby',          cor:'#78909c'},
+  ganha:     {label:'🏆 Venda Ganha',      cor:'#2e7d32'},
+  perdida:   {label:'❌ Venda Perdida',    cor:'#c62828'},
+  sem:       {label:'⚪ Sem etapa',        cor:'#90a4ae'}
+};
+
+function _leadDashEtapa(o){
+  var cs=(o && o.dados && o.dados.comercialStatus)||'';
+  return LEADDASH_ETAPAS.indexOf(cs)>=0 ? cs : 'sem';
+}
+function _leadDashTipo(o){ return ((o.form&&o.form['f-tipo'])||'').trim() || '(sem tipo)'; }
+function _leadDashOrigem(o){ return ((o.form&&o.form['f-fonte'])||'').trim() || '(sem origem)'; }
+
+async function abrirDashLeads(){
+  if(_moduloBloqueado('dash-leads')) return;
+  _abrirOv('leaddash-ov');
+  document.getElementById('leaddash-sub').textContent='Carregando orçamentos...';
+  if(!(_dashDados||[]).length) await dashAtualizar(true);
+  // Período inicial: o ano corrente, que é como as outras telas abrem.
+  var de=document.getElementById('leaddash-de'), ate=document.getElementById('leaddash-ate');
+  if(de && !de.value){ var a=new Date().getFullYear(); de.value=a+'-01-01'; ate.value=a+'-12-31'; }
+  _popularFiltroConsultores('leaddash-cons', (_dashDados||[]).map(function(o){ return (o.form&&o.form['f-cons'])||''; }), 'Todos');
+  leadDashRenderizar();
+}
+
+async function leadDashAtualizar(){
+  document.getElementById('leaddash-sub').textContent='🔄 Atualizando...';
+  await dashAtualizar(true);
+  leadDashRenderizar();
+}
+
+function leadDashPeriodo(qual){
+  var hoje=new Date(), de, ate;
+  if(qual==='mes'){
+    de=new Date(hoje.getFullYear(),hoje.getMonth(),1);
+    ate=new Date(hoje.getFullYear(),hoje.getMonth()+1,0);
+  } else if(qual==='ano'){
+    de=new Date(hoje.getFullYear(),0,1); ate=new Date(hoje.getFullYear(),11,31);
+  } else {
+    de=new Date(hoje.getFullYear(),hoje.getMonth()-11,1); ate=hoje;
+  }
+  document.getElementById('leaddash-de').value=_logISO(de);
+  document.getElementById('leaddash-ate').value=_logISO(ate);
+  leadDashRenderizar();
+}
+
+// A lista do período, já filtrada — é a base dos dois relatórios e do drill.
+function leadDashLista(){
+  var de=(document.getElementById('leaddash-de')||{}).value||'';
+  var ate=(document.getElementById('leaddash-ate')||{}).value||'';
+  var cons=(document.getElementById('leaddash-cons')||{}).value||'';
+  var campo=(document.getElementById('leaddash-base')||{}).value||'f-data';
+  return _dashDadosVendas().filter(function(o){
+    var f=o.form||{};
+    var dt=f[campo]||'';
+    if(!dt) return false;
+    if(de && dt<de) return false;
+    if(ate && dt>ate) return false;
+    if(cons && (f['f-cons']||'')!==cons) return false;
+    return true;
+  });
+}
+
+// Agrupa por uma chave (tipo ou origem), com quantidade e valor por etapa.
+function _leadDashAgrupar(lista, fnChave){
+  var mapa={};
+  lista.forEach(function(o){
+    var k=fnChave(o);
+    if(!mapa[k]) mapa[k]={chave:k, total:0, valor:0, etapas:{}};
+    LEADDASH_ETAPAS.forEach(function(e){ if(!mapa[k].etapas[e]) mapa[k].etapas[e]={qtd:0, valor:0}; });
+    var e=_leadDashEtapa(o), v=dashValOrc(o);
+    mapa[k].total++; mapa[k].valor+=v;
+    mapa[k].etapas[e].qtd++; mapa[k].etapas[e].valor+=v;
+  });
+  return Object.keys(mapa).map(function(k){ return mapa[k]; })
+    .sort(function(a,b){ return b.total-a.total || b.valor-a.valor; });
+}
+
+function _leadDashTabela(titulo, grupos, dim){
+  if(!grupos.length){
+    return '<div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:14px">'
+      +'<div style="font-size:12px;font-weight:900;margin-bottom:6px">'+titulo+'</div>'
+      +'<div style="font-size:11px;color:var(--text-muted)">Nenhum orçamento no período escolhido.</div></div>';
+  }
+  var totGeral=grupos.reduce(function(t,g){ return t+g.total; },0);
+  var linhas=grupos.map(function(g){
+    var cels=LEADDASH_ETAPAS.map(function(e){
+      var c=g.etapas[e];
+      if(!c.qtd) return '<td style="text-align:center;color:var(--text-dim)">—</td>';
+      return '<td style="text-align:center">'
+        +'<span class="leaddash-cel" onclick="leadDashDrill(\''+dim+'\',\''+encodeURIComponent(g.chave)+'\',\''+e+'\')" '
+        +'title="Ver os orçamentos — '+eh(LEADDASH_SI[e].label)+'" '
+        +'style="color:'+LEADDASH_SI[e].cor+'">'+c.qtd
+        +'<small style="display:block;font-size:9px;color:var(--text-dim)">'+fmtN(c.valor)+'</small></span></td>';
+    }).join('');
+    return '<tr>'
+      +'<td><b>'+eh(g.chave)+'</b></td>'
+      +'<td style="text-align:center">'
+        +'<span class="leaddash-cel" onclick="leadDashDrill(\''+dim+'\',\''+encodeURIComponent(g.chave)+'\',\'\')" title="Ver todos os orçamentos deste grupo">'
+        +'<b>'+g.total+'</b><small style="display:block;font-size:9px;color:var(--text-dim)">'+Math.round(g.total/totGeral*100)+'% do total</small></span></td>'
+      +cels
+      +'<td style="text-align:right;font-weight:800">'+fmt(g.valor)+'</td>'
+      +'</tr>';
+  }).join('');
+  var tot={total:0, valor:0, etapas:{}};
+  LEADDASH_ETAPAS.forEach(function(e){ tot.etapas[e]={qtd:0,valor:0}; });
+  grupos.forEach(function(g){
+    tot.total+=g.total; tot.valor+=g.valor;
+    LEADDASH_ETAPAS.forEach(function(e){ tot.etapas[e].qtd+=g.etapas[e].qtd; tot.etapas[e].valor+=g.etapas[e].valor; });
+  });
+  var rodape='<tr style="background:var(--surface-2);font-weight:900">'
+    +'<td>TOTAL</td><td style="text-align:center">'+tot.total+'</td>'
+    +LEADDASH_ETAPAS.map(function(e){
+      return '<td style="text-align:center;color:'+LEADDASH_SI[e].cor+'">'+(tot.etapas[e].qtd||'—')
+        +'<small style="display:block;font-size:9px;color:var(--text-dim)">'+fmtN(tot.etapas[e].valor)+'</small></td>';
+    }).join('')
+    +'<td style="text-align:right">'+fmt(tot.valor)+'</td></tr>';
+
+  return '<div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:13px">'
+    +'<div style="font-size:12px;font-weight:900;margin-bottom:8px">'+titulo+'</div>'
+    +'<div style="overflow:auto"><table class="leaddash-tab">'
+    +'<thead><tr><th>'+(dim==='tipo'?'Tipo de evento':'Origem')+'</th><th style="text-align:center">Orçamentos</th>'
+    + LEADDASH_ETAPAS.map(function(e){ return '<th style="text-align:center;color:'+LEADDASH_SI[e].cor+'">'+eh(LEADDASH_SI[e].label)+'</th>'; }).join('')
+    +'<th style="text-align:right">Valor</th></tr></thead>'
+    +'<tbody>'+linhas+rodape+'</tbody></table></div>'
+    +'<div style="font-size:10px;color:var(--text-dim);margin-top:6px">Clique em qualquer número para ver a lista de orçamentos.</div>'
+    +'</div>';
+}
+
+function leadDashRenderizar(){
+  var lista=leadDashLista();
+  var campo=(document.getElementById('leaddash-base')||{}).value||'f-data';
+  var sub=document.getElementById('leaddash-sub');
+  if(sub) sub.textContent=lista.length+' orçamento(s) no período · contados pela data '
+    +(campo==='f-data'?'do orçamento':'do evento')+' · '+(_dashDados||[]).length+' na base';
+
+  var ganhas=lista.filter(function(o){ return _leadDashEtapa(o)==='ganha'; });
+  var valorTotal=lista.reduce(function(t,o){ return t+dashValOrc(o); },0);
+  var valorGanho=ganhas.reduce(function(t,o){ return t+dashValOrc(o); },0);
+  var conv=lista.length?Math.round(ganhas.length/lista.length*100):0;
+  var semTipo=lista.filter(function(o){ return _leadDashTipo(o)==='(sem tipo)'; }).length;
+  var semOrigem=lista.filter(function(o){ return _leadDashOrigem(o)==='(sem origem)'; }).length;
+
+  function tile(rot,val,sub2,cor){
+    return '<div style="background:var(--surface-2);border:1px solid var(--border);border-left:4px solid '+cor+';border-radius:7px;padding:10px 13px">'
+      +'<div style="font-size:9px;color:var(--text-muted);text-transform:uppercase;font-weight:800;letter-spacing:.4px">'+rot+'</div>'
+      +'<div style="font-size:20px;font-weight:900;color:var(--text);margin:2px 0">'+val+'</div>'
+      +'<div style="font-size:10px;color:var(--text-dim)">'+sub2+'</div></div>';
+  }
+  document.getElementById('leaddash-kpis').innerHTML=
+     tile('Orçamentos no período', lista.length, 'cada orçamento é um pedido que entrou', '#1565c0')
+    +tile('Valor em jogo', fmt(valorTotal), 'soma de todos, em qualquer etapa', '#546e7a')
+    +tile('Venda ganha', ganhas.length+' · '+fmt(valorGanho), conv+'% dos orçamentos do período', '#2e7d32')
+    +tile('Ticket da venda ganha', ganhas.length?fmt(valorGanho/ganhas.length):'—', 'por venda ganha', '#00897b');
+
+  var av=document.getElementById('leaddash-aviso');
+  if(av){
+    var falta=[];
+    if(semTipo) falta.push(semTipo+' sem tipo de evento');
+    if(semOrigem) falta.push(semOrigem+' sem origem');
+    av.textContent=falta.length?('⚠️ '+falta.join(' · ')+' — aparecem na linha "(sem ...)"'):'';
+  }
+
+  document.getElementById('leaddash-tipo').innerHTML=
+    _leadDashTabela('🎪 Por tipo de evento', _leadDashAgrupar(lista,_leadDashTipo), 'tipo');
+  document.getElementById('leaddash-origem').innerHTML=
+    _leadDashTabela('📣 Por origem do cliente', _leadDashAgrupar(lista,_leadDashOrigem), 'origem');
+  var drill=document.getElementById('leaddash-drill');
+  if(drill) drill.style.display='none';
+}
+
+// Lista os orçamentos de uma célula — mesmo padrão dos outros painéis:
+// clicou no número, vê quem são; clicou na linha, abre o orçamento.
+function leadDashDrill(dim, chaveEnc, etapa){
+  var chave=decodeURIComponent(chaveEnc||'');
+  var fnChave=(dim==='tipo')?_leadDashTipo:_leadDashOrigem;
+  var lista=leadDashLista().filter(function(o){
+    if(fnChave(o)!==chave) return false;
+    if(etapa && _leadDashEtapa(o)!==etapa) return false;
+    return true;
+  });
+  var campo=(document.getElementById('leaddash-base')||{}).value||'f-data';
+  lista.sort(function(a,b){
+    var da=(a.form&&a.form[campo])||'', db=(b.form&&b.form[campo])||'';
+    return da<db?1:da>db?-1:0;                     // mais recentes primeiro
+  });
+
+  var painel=document.getElementById('leaddash-drill');
+  var corpo=document.getElementById('leaddash-drill-corpo');
+  var tit=document.getElementById('leaddash-drill-titulo');
+  tit.textContent=(dim==='tipo'?'🎪 ':'📣 ')+chave
+    +(etapa?(' · '+LEADDASH_SI[etapa].label.replace(/^\S+\s/,'')):' · todas as etapas')
+    +' ('+lista.length+')';
+
+  if(!lista.length){
+    corpo.innerHTML='<div style="padding:16px;color:var(--text-muted);font-size:12px">Nenhum orçamento aqui.</div>';
+  } else {
+    corpo.innerHTML='<table class="leaddash-tab" style="margin:0">'
+      +'<thead><tr><th style="width:92px">'+(campo==='f-data'?'Entrada':'Evento')+'</th><th style="width:88px">Nº</th>'
+      +'<th>Cliente / Evento</th><th style="width:130px">Consultor</th><th style="width:150px">Etapa</th>'
+      +'<th style="width:110px;text-align:right">Valor</th></tr></thead><tbody>'
+      + lista.map(function(o){
+          var f=o.form||{}, e=_leadDashEtapa(o);
+          return '<tr class="leaddash-linha" data-id="'+eh(o.driveId||'')+'" data-nome="'+eh(o.nome||'')+'" style="cursor:pointer">'
+            +'<td>'+eh(_dataBR(f[campo]||''))+'</td>'
+            +'<td style="color:var(--R);font-weight:800">'+eh(f['f-num']||'')+'</td>'
+            +'<td><b>'+eh(f['f-cliente']||'(sem cliente)')+'</b>'
+              +(f['f-nome-evento']?'<div style="font-size:10px;color:var(--text-dim)">'+eh(f['f-nome-evento'])+'</div>':'')+'</td>'
+            +'<td style="color:var(--text-muted)">'+eh(f['f-cons']||'—')+'</td>'
+            +'<td style="color:'+LEADDASH_SI[e].cor+';font-weight:700">'+eh(LEADDASH_SI[e].label)+'</td>'
+            +'<td style="text-align:right;font-weight:800">'+fmt(dashValOrc(o))+'</td>'
+            +'</tr>';
+        }).join('')
+      +'</tbody></table>';
+    corpo.querySelectorAll('.leaddash-linha').forEach(function(tr){
+      tr.addEventListener('click', function(){
+        if(this.dataset.id) driveCarregar(this.dataset.id, this.dataset.nome||'');
+      });
+    });
+  }
+  painel.style.display='block';
+  painel.scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+
+function leadDashExportar(){
+  var lista=leadDashLista();
+  if(!lista.length){ alert('⚠️ Não há orçamentos no período escolhido.'); return; }
+  function esc(v){ v=String(v==null?'':v); return /[;"\n]/.test(v)?('"'+v.replace(/"/g,'""')+'"'):v; }
+  var de=(document.getElementById('leaddash-de')||{}).value||'';
+  var ate=(document.getElementById('leaddash-ate')||{}).value||'';
+  var L=['DASHBOARD DE LEADS','Período;'+esc(_dataBR(de)+' a '+_dataBR(ate)),''];
+  [['Por tipo de evento',_leadDashTipo],['Por origem do cliente',_leadDashOrigem]].forEach(function(par){
+    L.push(esc(par[0]));
+    L.push(['Grupo','Orçamentos'].concat(LEADDASH_ETAPAS.map(function(e){ return LEADDASH_SI[e].label+' (qtd)'; }))
+      .concat(LEADDASH_ETAPAS.map(function(e){ return LEADDASH_SI[e].label+' (R$)'; })).concat(['Valor total']).map(esc).join(';'));
+    _leadDashAgrupar(lista,par[1]).forEach(function(g){
+      L.push([g.chave,g.total]
+        .concat(LEADDASH_ETAPAS.map(function(e){ return g.etapas[e].qtd; }))
+        .concat(LEADDASH_ETAPAS.map(function(e){ return g.etapas[e].valor.toFixed(2).replace('.',','); }))
+        .concat([g.valor.toFixed(2).replace('.',',')]).map(esc).join(';'));
+    });
+    L.push('');
+  });
+  var blob=new Blob(['﻿'+L.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='CrazySom_Leads_'+(de||'')+'_a_'+(ate||'')+'.csv';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  _toastMostrar('📊 Relatórios de tipo e origem exportados.','ok');
+}
+
 function abcRenderizar(){
   var lista=abcDados();
   var porFaixa=abcPorFaixa(lista);
@@ -35166,6 +35498,7 @@ var DASH_MODULOS = [
   // ── Gestão e análise ──
   {id:'dash-elab',      card:'home-btn-elab',       label:'📐 Dashboard Elaboração',      grupo:'Gestão'},
   {id:'dash-com',       card:'home-btn-com',        label:'📈 Dashboard Comercial',       grupo:'Gestão'},
+  {id:'dash-leads',     card:'home-btn-leads',      label:'📊 Dashboard de Leads',        grupo:'Gestão'},
   {id:'dash-metas',     card:'home-btn-metas',      label:'🎯 Metas',                     grupo:'Gestão'},
   {id:'dash-resultados',card:'home-btn-resultados', label:'🏆 Resultados Mensais',        grupo:'Gestão'},
   {id:'dash-abc',       card:'home-btn-abc',        label:'📊 Curva ABC de Eventos',      grupo:'Gestão'},
@@ -41696,7 +42029,7 @@ document.getElementById('l-user').addEventListener('keydown',function(e){if(e.ke
 // fechar — igual ao botão "✕"/"Fechar" de cada uma. Sub-modais (formulários,
 // históricos, etc., abertos DENTRO de uma tela principal) apenas se fecham,
 // permanecendo na tela que os abriu.
-var _OV_TELAS_PRINCIPAIS={'adm-ov':1,'aprov-ov':1,'faltantes-ov':1,'dashfin-ov':1,'metas-ov':1,'dash-elab-ov':1,'dash-ov':1,'os-mod-ov':1,'rel-ov':1,'log-ov':1,'conc-ov':1,'resultados-ov':1,'apres-ov':1};
+var _OV_TELAS_PRINCIPAIS={'leaddash-ov':1,'adm-ov':1,'aprov-ov':1,'faltantes-ov':1,'dashfin-ov':1,'metas-ov':1,'dash-elab-ov':1,'dash-ov':1,'os-mod-ov':1,'rel-ov':1,'log-ov':1,'conc-ov':1,'resultados-ov':1,'apres-ov':1};
 function _fecharOvVoltarHome(id){
   if(id==='clientes-ov'){ if(!_clienteBuscaModoSelecao) voltarDoModulo(); return; }
   if(id==='produtos-ov'){ if(!_produtoBuscaModoSelecao) voltarDoModulo(); return; }
