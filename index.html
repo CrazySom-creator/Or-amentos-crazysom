@@ -26834,6 +26834,7 @@ async function metasCarregarConsultoresNomes(){
   try{
     var snap=await fbDb.collection('config').doc('consultoresNomes').get();
     if(snap.exists && Array.isArray(snap.data().nomes)) nomes=snap.data().nomes.slice();
+    if(snap.exists && Array.isArray(snap.data().desligados)) CONSULTORES_DESLIGADOS=snap.data().desligados.slice();
   }catch(e){ console.warn('metasCarregarConsultoresNomes:',e); }
   if(!nomes.length && Array.isArray(USUARIOS)) nomes=USUARIOS.map(function(u){return u.nome;});
   nomes=nomes.filter(function(n,i){return n&&nomes.indexOf(n)===i;}).sort(function(a,b){return a.localeCompare(b,'pt-BR');});
@@ -26933,7 +26934,16 @@ function _metaConsultorPctAnual(consultoresCfg,geralCfg,nome){
 // mesesAtivos conta como ativo (padrão, sem precisar configurar nada); só
 // um mês marcado explicitamente como false fica inativo (ex: consultor que
 // entrou no meio do ano, ou não trabalhou naquele mês).
-function _metaConsultorMesAtivo(consultoresCfg,nome,mm){
+// 'ano' é opcional: sem ele, vale o ano que está aberto no módulo Metas.
+function _metaConsultorMesAtivo(consultoresCfg,nome,mm,ano){
+  // Quem foi desligado some dos meses POSTERIORES à saída — a data vem do
+  // bloqueio do login (Admin > Usuários), então basta bloquear a pessoa para
+  // ela sair dos resumos, rankings e Destaques dali em diante.
+  var _ano=ano||(typeof metasAnoAtual==='function'?metasAnoAtual():new Date().getFullYear());
+  if(_consForaNoMes(nome,_ano,mm)) return false;
+  return _metaConsultorMesAtivoCfg(consultoresCfg,nome,mm);
+}
+function _metaConsultorMesAtivoCfg(consultoresCfg,nome,mm){
   var m=(consultoresCfg&&consultoresCfg.mesesAtivos&&consultoresCfg.mesesAtivos[nome]);
   return !(m && m[mm]===false);
 }
@@ -26945,8 +26955,8 @@ function _metaConsultorMesAtivo(consultoresCfg,nome,mm){
 // absoluto do consultor). Usada tanto na aba Consultores (venda) quanto na
 // aba Consultor x Eventos — em ambas o peso mensal vem sempre da Meta Geral.
 // Mês marcado como inativo (mesesAtivos) zera a meta daquele mês.
-function _metaValorConsultorMes(consultoresCfg,geralCfg,nome,mm){
-  if(!_metaConsultorMesAtivo(consultoresCfg,nome,mm)) return 0;
+function _metaValorConsultorMes(consultoresCfg,geralCfg,nome,mm,ano){
+  if(!_metaConsultorMesAtivo(consultoresCfg,nome,mm,ano)) return 0;
   var metaAnualC=(consultoresCfg&&consultoresCfg.metaAnual&&consultoresCfg.metaAnual[nome])||0;
   var pctMesGeral=(geralCfg&&geralCfg.pctMes&&geralCfg.pctMes[mm])||0;
   return metaAnualC*(pctMesGeral/100);
@@ -27153,20 +27163,23 @@ function _resRankingConsultores(consultoresCfg, geralCfg, ano, mm, ganhosTodos, 
   var mesAno=ano+'-'+mm;
   var sel=(consultoresCfg&&consultoresCfg.selecionados)||[];
   var lista=sel.map(function(nome){
-    var meta=_metaValorConsultorMes(consultoresCfg,geralCfg,nome,mm);
+    var meta=_metaValorConsultorMes(consultoresCfg,geralCfg,nome,mm,ano);
     var autoValor=_resAutoValorMes(base,ganhosTodos,mesAno,nome);
     var realizado = base==='evento'
       ? _metaValorConsultorRealizadoEventoMes(consultoresCfg,nome,mesAno,autoValor)
       : _metaValorConsultorRealizadoMes(consultoresCfg,nome,mesAno,autoValor);
     var pct=meta>0?Math.round(realizado/meta*100):(realizado>0?100:0);
     return {nome:nome,meta:meta,realizado:realizado,pct:pct,
-            ativo:_metaConsultorMesAtivo(consultoresCfg,nome,mm)};
+            ativo:_metaConsultorMesAtivo(consultoresCfg,nome,mm,ano),
+            saiu:_consForaNoMes(nome,ano,mm)};
   // Quem está inativo no mês e não tem nada realizado nele sai do ranking —
   // é o consultor desligado da empresa (ou que ainda não tinha entrado).
   // Sem isto ele aparecia com 0% e entrava nos "abaixo de 70%" dos
   // Destaques pra Reunião, como a diretoria viu com a Jéssica em Nov/2026.
   // Quem saiu no meio do mês, mas entregou algo nele, continua aparecendo.
-  }).filter(function(r){ return r.ativo || r.realizado>0; });
+  // Quem saiu da empresa sai do ranking dos meses seguintes mesmo que tenha
+  // ficado algum realizado lançado ali: o relatório é de quem está na casa.
+  }).filter(function(r){ return !r.saiu && (r.ativo || r.realizado>0); });
   lista.sort(function(a,b){ return b.pct-a.pct || b.realizado-a.realizado; });
   return lista;
 }
@@ -27708,8 +27721,8 @@ function _metasMontarTabelaConsultores(ano,d,ganhosTodos){
     for(var m=1;m<=12;m++){
       var mm=(m<10?'0':'')+m;
       var mesAno=ano+'-'+mm;
-      var ativo=_metaConsultorMesAtivo(cfg,c,mm);
-      var metaMesC=_metaValorConsultorMes(cfg,d.geral,c,mm);
+      var ativo=_metaConsultorMesAtivo(cfg,c,mm,ano);
+      var metaMesC=_metaValorConsultorMes(cfg,d.geral,c,mm,ano);
       metaC+=metaMesC;
       var autoValorC=_metaMesGanhoAuto(ganhosTodos,mesAno,c).reduce(function(t,o){return t+dashValOrc(o);},0);
       var realMesC=_metaValorConsultorRealizadoMes(cfg,c,mesAno,autoValorC);
@@ -27820,8 +27833,8 @@ function _metasMontarTabelaConsultoresEventos(ano,d,ganhosTodos){
     for(var m=1;m<=12;m++){
       var mm=(m<10?'0':'')+m;
       var mesAno=ano+'-'+mm;
-      var ativo=_metaConsultorMesAtivo(cfg,c,mm);
-      var metaMesC=_metaValorConsultorMes(cfg,d.geral,c,mm);
+      var ativo=_metaConsultorMesAtivo(cfg,c,mm,ano);
+      var metaMesC=_metaValorConsultorMes(cfg,d.geral,c,mm,ano);
       metaC+=metaMesC;
       var autoValorC=_metaMesEventoAuto(ganhosTodos,mesAno,c).reduce(function(t,o){return t+dashValOrc(o);},0);
       var realMesC=_metaValorConsultorRealizadoEventoMes(cfg,c,mesAno,autoValorC);
@@ -38634,6 +38647,7 @@ async function _faltantesPopularConsultores(){
     if(fbDb){
       var snap=await fbDb.collection('config').doc('consultoresNomes').get();
       if(snap.exists && Array.isArray(snap.data().nomes)) nomes=snap.data().nomes.slice();
+      if(snap.exists && Array.isArray(snap.data().desligados)) CONSULTORES_DESLIGADOS=snap.data().desligados.slice();
     }
   }catch(e){ console.warn('_faltantesPopularConsultores:',e); }
   if(!nomes.length && typeof USUARIOS!=='undefined' && Array.isArray(USUARIOS)) nomes=USUARIOS.map(function(u){return u.nome;});
@@ -39060,7 +39074,12 @@ async function _salvarNomesConsultoresPublico(){
     var nomes=USUARIOS.filter(function(u){return !u.bloqueado;}).map(function(u){return u.nome;})
       .filter(function(n,i,arr){return n&&arr.indexOf(n)===i;})
       .sort(function(a,b){return a.localeCompare(b,'pt-BR');});
-    await fbDb.collection('config').doc('consultoresNomes').set({nomes:nomes});
+    // Quem saiu da empresa, com a DATA do bloqueio: é ela que faz o nome
+    // sumir dos resumos e rankings dos meses seguintes, sem ninguém precisar
+    // mexer nas metas. O histórico até a saída continua inteiro.
+    var desligados=USUARIOS.filter(function(u){ return u.bloqueado && u.nome; })
+      .map(function(u){ return {nome:u.nome, em:String(u.bloqueadoEm||'').substring(0,10)}; });
+    await fbDb.collection('config').doc('consultoresNomes').set({nomes:nomes, desligados:desligados});
   }catch(e){ console.warn('_salvarNomesConsultoresPublico:',e); }
 }
 
@@ -39069,6 +39088,34 @@ async function _salvarNomesConsultoresPublico(){
 // <option> escritas à mão no HTML — foi assim que o Luiz Fonseca, admitido
 // depois, simplesmente não aparecia em nenhum filtro.
 var CONSULTORES_NOMES=[];
+// [{nome, em:'AAAA-MM-DD'}] — quem saiu da empresa e quando. Vai publicado
+// junto dos nomes para que qualquer usuário (não só o Admin) consiga tirar
+// quem saiu dos rankings, sem precisar ler a coleção de usuários.
+var CONSULTORES_DESLIGADOS=[];
+function _consDesligadoEm(nome){
+  var alvo=String(nome||'').trim().toLowerCase();
+  if(!alvo) return '';
+  var achou='';
+  (CONSULTORES_DESLIGADOS||[]).forEach(function(d){
+    if(String(d.nome||'').trim().toLowerCase()===alvo && d.em) achou=String(d.em).substring(0,10);
+  });
+  if(achou) return achou;
+  // Admin/gerência já tem a coleção de usuários em memória.
+  if(typeof USUARIOS!=='undefined' && Array.isArray(USUARIOS)){
+    for(var i=0;i<USUARIOS.length;i++){
+      var u=USUARIOS[i];
+      if(u && u.bloqueado && String(u.nome||'').trim().toLowerCase()===alvo) return String(u.bloqueadoEm||'').substring(0,10);
+    }
+  }
+  return '';
+}
+// O mês já é posterior à saída? O mês em que a pessoa saiu ainda conta
+// inteiro — ela trabalhou parte dele.
+function _consForaNoMes(nome, ano, mm){
+  var em=_consDesligadoEm(nome);
+  if(!em) return false;
+  return (String(ano)+'-'+String(mm)) > em.substring(0,7);
+}
 
 // Popula um <select> de filtro por consultor. "extras" são nomes que aparecem
 // nos próprios dados da tela (ex.: o consultor de um orçamento antigo de
@@ -39146,6 +39193,7 @@ async function popularConsultores(){
   try{
     var snap=await fbDb.collection('config').doc('consultoresNomes').get();
     if(snap.exists && Array.isArray(snap.data().nomes)) nomes=snap.data().nomes.slice();
+    if(snap.exists && Array.isArray(snap.data().desligados)) CONSULTORES_DESLIGADOS=snap.data().desligados.slice();
   }catch(e){ console.warn('popularConsultores:',e); }
   // Fallback pra quando o documento público ainda não existe (primeira vez,
   // antes de qualquer Admin ter aberto Admin > Usuários) ou também falhou:
@@ -39196,6 +39244,7 @@ async function _transferPopularConsultoresSelect(selId){
   try{
     var snap = await fbDb.collection('config').doc('consultoresNomes').get();
     if(snap.exists && Array.isArray(snap.data().nomes)) nomes = snap.data().nomes.slice();
+    if(snap.exists && Array.isArray(snap.data().desligados)) CONSULTORES_DESLIGADOS=snap.data().desligados.slice();
   }catch(e){ console.warn('_transferPopularConsultoresSelect:', e); }
   if(!nomes.length && Array.isArray(USUARIOS)) nomes = USUARIOS.map(function(u){ return u.nome; });
   nomes = nomes.filter(function(n,i){ return n && nomes.indexOf(n)===i; }).sort(function(a,b){ return a.localeCompare(b,'pt-BR'); });
@@ -39588,29 +39637,26 @@ async function admBloquear(i){
     : '🔓 Desbloquear "'+u.nome+'" ('+u.id+')?\n\nEle voltará a conseguir fazer login normalmente.';
   if(!confirm(msg))return;
   try{
-    await fbDb.collection('usuarios').doc(u.id).set({bloqueado:vaiBloquear},{merge:true});
-    USUARIOS[i]=Object.assign({},u,{bloqueado:vaiBloquear});
+    var _hojeISO=new Date().toISOString().substring(0,10);
+    var _patch={bloqueado:vaiBloquear, bloqueadoEm:(vaiBloquear?_hojeISO:'')};
+    await fbDb.collection('usuarios').doc(u.id).set(_patch,{merge:true});
+    USUARIOS[i]=Object.assign({},u,_patch);
     await _salvarNomesConsultoresPublico(); // remove/devolve o nome nos dropdowns de seleção
     renderAdmList();
-    // Bloquear o login não bastava: o nome continuava com meta nas Metas e
-    // aparecia no ranking e nos Destaques pra Reunião zerado, como se fosse
-    // um consultor em falta. Aqui o desligamento também encerra a meta, a
-    // partir do mês escolhido, sem apagar nada do que ele já fez.
+    // Bloquear o login não bastava: o nome continuava no ranking e nos
+    // Destaques pra Reunião zerado, como se fosse um consultor em falta.
+    // Agora a data do bloqueio basta: _consForaNoMes() tira a pessoa dos resumos,
+    // rankings e Destaques dos meses SEGUINTES, e o histórico até a saída
+    // fica inteiro. O encerramento manual da meta continua disponível em
+    // Metas > Consultores para quem quiser ajustar o mês exato.
     var _metasMsg='';
     if(vaiBloquear){
-      var _hoje=new Date();
-      var _ano=_hoje.getFullYear(), _mes=_hoje.getMonth()+1;
-      var _MES=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-      if(confirm('Encerrar também a meta de "'+u.nome+'" a partir de '+_MES[_mes-1]+'/'+_ano+'?\n\n'
-        +'De '+_MES[_mes-1]+' em diante ele deixa de ter meta e sai do ranking e dos Destaques da Apresentação.\n'
-        +'Tudo o que ele vendeu e entregou até aqui continua somando normalmente nos relatórios.\n\n'
-        +'Se ele saiu no mês passado, responda OK e depois ajuste o mês na aba Metas > Consultores.')){
-        try{
-          var _n=await _metasDesligarConsultor(u.nome,_ano,_mes);
-          _metasMsg=_n?('\n\n📉 Meta encerrada a partir de '+_MES[_mes-1]+'/'+_ano+'.')
-                      :('\n\n(Ele não tinha meta configurada — nada a encerrar.)');
-        }catch(e){ _metasMsg='\n\n⚠️ Não consegui encerrar a meta: '+e.message+' — ajuste em Metas > Consultores.'; }
-      }
+      var _MESBR=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+      var _h=new Date();
+      _metasMsg='\n\n📉 A partir de '+_MESBR[_h.getMonth()+1>11?0:_h.getMonth()+1]+'/'
+        +((_h.getMonth()+1>11)?_h.getFullYear()+1:_h.getFullYear())
+        +' ele sai do ranking, dos resumos e dos Destaques pra Reunião. '
+        +_MESBR[_h.getMonth()]+'/'+_h.getFullYear()+' conta inteiro, e todo o histórico fica como está.';
     }
     alert(vaiBloquear ? '🔒 "'+u.nome+'" foi bloqueado. O histórico dele continua intacto.'+_metasMsg : '🔓 "'+u.nome+'" foi desbloqueado.\n\nSe ele tinha meta encerrada, remarque os meses em Metas > Consultores.');
   }catch(e){
