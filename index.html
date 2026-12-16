@@ -25693,6 +25693,17 @@ function _apresDados(ano, mes){
     if(ovr.ev[oi]>0){ evMes[oi]=ovr.ev[oi]; }
   }
 
+  // Lançamentos da planilha de fechamento — a mesma fonte da Curva ABC e do
+  // Metas → Eventos. Entram SÓ nos meses que não têm faturamento oficial
+  // lançado na Base Histórica: onde há oficial, ele já é o número fechado da
+  // contabilidade e mandar a planilha por cima contaria duas vezes.
+  for(var pm2=0;pm2<12;pm2++){
+    if(ovr.fat[pm2]>0) continue;
+    var _mm2=(pm2+1<10?'0':'')+(pm2+1);
+    var _pl2=_metaPlanilhaMes(ganhas, String(ano)+'-'+_mm2, null);
+    if(_pl2.valor){ fatMes[pm2]+=_pl2.valor; evMes[pm2]+=_pl2.qtd; }
+  }
+
   var histAnt=_apresHistAno(anoAnt);
   var fatMesAnt=histAnt.fat.slice();
 
