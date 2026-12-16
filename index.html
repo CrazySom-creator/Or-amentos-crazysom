@@ -180,6 +180,13 @@ body{padding-bottom:84px;}
 .leaddash-igual{color:var(--text-dim);}
 .leaddash-delta{display:block;font-size:8.5px;font-weight:700;}
 .leaddash-mestab tbody tr:not(.leaddash-total) .leaddash-delta{opacity:.62;}
+.abc-conf-tab{width:100%;border-collapse:collapse;font-size:12px;min-width:720px;}
+.abc-conf-tab th{text-align:left;font-size:9px;text-transform:uppercase;letter-spacing:.3px;color:var(--text-dim);font-weight:800;padding:5px 8px;border-bottom:1px solid var(--border-strong);white-space:nowrap;}
+.abc-conf-tab th.n,.abc-conf-tab td.n{text-align:right;}
+.abc-conf-tab td{padding:6px 8px;border-bottom:1px solid var(--border);color:var(--text);white-space:nowrap;}
+.abc-conf-tab td small{display:block;font-size:8.5px;color:var(--text-dim);font-weight:700;}
+.abc-conf-tab tbody tr:hover td{background:var(--surface);}
+.abc-conf-tab tr.tot td{background:var(--surface);font-weight:900;border-top:2px solid var(--border-strong);border-bottom:none;}
 @media(max-width:900px){.leaddash-mestab td.grp{font-size:11px}}
 .leaddash-mescab{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:9px;}
 .leaddash-mescab select{font-size:11px;padding:4px 6px;width:auto;margin:0;text-transform:none;}
@@ -3067,6 +3074,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       <div class="rel-tab" id="abc-tab-cliente" onclick="abcAba('cliente')">🏢 Por cliente</div>
       <div class="rel-tab" id="abc-tab-tipo" onclick="abcAba('tipo')">🎪 Por tipo</div>
       <div class="rel-tab" id="abc-tab-eventos" onclick="abcAba('eventos')">📋 Eventos</div>
+      <div class="rel-tab" id="abc-tab-conf" onclick="abcAba('conf')" title="Confere o que a curva soma contra o faturamento oficial da Base Histórica, mês a mês">🔎 Conferência</div>
     </div>
     <div id="abc-detalhe"></div>
   </div>
@@ -34332,6 +34340,9 @@ async function abrirCurvaABC(){
   await metasCarregarConsultoresNomes();
   await metasCarregar();
   await abcCarregarImportados();
+  // A conferência precisa do faturamento oficial; carregar aqui evita que a
+  // aba abra vazia só porque a Apresentação Gerencial nunca foi aberta.
+  try{ if(!_apresHist) await apresHistCarregar(); }catch(e){ console.warn('abc/hist:',e); }
   await dashAtualizar(true);
   var elC=document.getElementById('abc-cons');
   if(elC) elC.innerHTML='<option value="">Todos</option>'+_metasNomes.map(function(n){return '<option value="'+eh(n)+'">'+eh(n)+'</option>';}).join('');
@@ -34348,7 +34359,7 @@ async function abcAtualizar(){
 
 function abcAba(a){
   _abcAba=a;
-  ['consultor','mes','cliente','tipo','eventos'].forEach(function(x){
+  ['consultor','mes','cliente','tipo','eventos','conf'].forEach(function(x){
     var t=document.getElementById('abc-tab-'+x);
     if(t) t.classList.toggle('active', x===a);
   });
@@ -35354,6 +35365,190 @@ function _abcCruzamento(lista, chave, rotuloCol, ordenarPor){
 
 // Mês a mês com barra empilhada por faixa: mostra sazonalidade DE TAMANHO,
 // não só de volume — dezembro pode ter poucos eventos e ser o maior mês.
+/* ── Conferência com o faturamento oficial ────────────────────────────────
+   Pergunta do Fabiano (16/dez/2026): "por que o valor da curva ABC não bate
+   com o faturamento do ano?".
+
+   As duas telas medem coisas diferentes de propósito:
+     • a Apresentação Gerencial CARIMBA o faturamento oficial lançado na Base
+       Histórica nos meses já fechados — é o número da contabilidade;
+     • a Curva ABC não pode carimbar nada: ela precisa de evento com cliente,
+       data e valor para pôr em faixa, então soma orçamento por orçamento
+       mais os lançamentos da planilha que não têm número.
+   Onde o que está no sistema não fecha com a planilha, os dois divergem.
+
+   Esta aba mostra a divergência mês a mês, com as parcelas que a formam, em
+   vez de deixar a diferença aparecer só no total — que é onde ela vira
+   dúvida. Não corrige nada sozinha: aponta onde conferir.              */
+
+function _abcMesesDoPeriodo(){
+  var de=(document.getElementById('abc-de')||{}).value||'';
+  var ate=(document.getElementById('abc-ate')||{}).value||'';
+  if(!de||!ate) return [];
+  var ini=de.slice(0,7), fim=ate.slice(0,7), out=[];
+  var ano=+ini.slice(0,4), m=+ini.slice(5,7);
+  for(var i=0;i<400;i++){
+    var ym=ano+'-'+(m<10?'0':'')+m;
+    if(ym>fim) break;
+    out.push(ym);
+    m++; if(m>12){ m=1; ano++; }
+  }
+  return out;
+}
+
+// Mês cujo recorte não é o mês inteiro: o oficial é sempre do mês fechado,
+// então comparar um pedaço contra ele acusaria uma falta que não existe.
+function _abcMesParcial(ym){
+  var de=(document.getElementById('abc-de')||{}).value||'';
+  var ate=(document.getElementById('abc-ate')||{}).value||'';
+  if(de.slice(0,7)===ym && de.slice(8)!=='01') return true;
+  if(ate.slice(0,7)===ym){
+    var ult=new Date(+ym.slice(0,4), +ym.slice(5,7), 0).getDate();
+    if(+ate.slice(8)<ult) return true;
+  }
+  return false;
+}
+
+// O oficial lançado na Base Histórica. Devolve null quando o mês está em
+// branco (o sistema é quem manda ali) ou quando a base nem foi carregada.
+function _abcOficialMes(ym){
+  if(!_apresHist) return null;
+  var h=_apresHist[String(+ym.slice(0,4))];
+  if(!h||!h.fat) return null;
+  var v=h.fat[(+ym.slice(5,7))-1];
+  return v>0?v:null;
+}
+
+// Vendas ganhas que não têm data do evento: não entram na curva nem em mês
+// nenhum, e some sem aviso. É o primeiro suspeito de uma diferença.
+function _abcSemDataEvento(){
+  var cons=(document.getElementById('abc-cons')||{}).value||'';
+  return _dashDadosVendas().filter(function(o){
+    if(((o.dados&&o.dados.comercialStatus)||'')!=='ganha') return false;
+    var f=o.form||{};
+    if(cons && (f['f-cons']||'')!==cons) return false;
+    return !(f['f-dia']||'');
+  }).map(function(o){
+    return {num:(o.form&&o.form['f-num'])||'', cliente:(o.form&&o.form['f-cliente'])||'(sem cliente)',
+            valor:dashValOrc(o), driveId:o.driveId||'', nome:o.nome||''};
+  });
+}
+
+function _abcConferencia(lista){
+  var meses=_abcMesesDoPeriodo();
+  if(!meses.length) return '<div class="dash-vazio" style="padding:20px">Escolha um período com data inicial e final.</div>';
+
+  var cons=(document.getElementById('abc-cons')||{}).value||'';
+  var quando=_abcQuando();
+  // Com consultor ou situação filtrados, a curva mostra um pedaço do mês e o
+  // oficial continua sendo o mês inteiro: comparar os dois acusaria uma falta
+  // que é só do filtro. Então a coluna do oficial sai.
+  var comparavel = !cons && !quando;
+
+  // Trabalha nas PARTES: assim a conta é a mesma com ou sem unificação, e
+  // separa o que veio de orçamento do que veio da planilha.
+  var porMes={};
+  meses.forEach(function(ym){ porMes[ym]={sis:0, nSis:0, pla:0, nPla:0, dup:0}; });
+  lista.forEach(function(g){
+    (g.partes||[g]).forEach(function(x){
+      var c=porMes[x.mes];
+      if(!c) return;
+      if(x.importado){ c.pla+=x.valor; c.nPla++; if(x.suspeita) c.dup++; }
+      else { c.sis+=x.valor; c.nSis++; }
+    });
+  });
+
+  var T={sis:0, nSis:0, pla:0, nPla:0, dup:0, ofi:0, somaComp:0, temOfi:false};
+  var linhas=meses.map(function(ym){
+    var c=porMes[ym], soma=c.sis+c.pla;
+    var ofi=comparavel?_abcOficialMes(ym):null;
+    var parcial=_abcMesParcial(ym);
+    T.sis+=c.sis; T.nSis+=c.nSis; T.pla+=c.pla; T.nPla+=c.nPla; T.dup+=c.dup;
+    if(ofi!==null && !parcial){ T.ofi+=ofi; T.somaComp+=soma; T.temOfi=true; }
+
+    var celOfi, celDif;
+    if(!comparavel){ celOfi='<td class="n" style="color:var(--text-dim)">—</td>'; celDif=celOfi; }
+    else if(parcial){
+      celOfi='<td class="n" style="color:var(--text-dim)" title="o oficial é do mês inteiro">mês parcial</td>';
+      celDif='<td class="n" style="color:var(--text-dim)">—</td>';
+    } else if(ofi===null){
+      celOfi='<td class="n" style="color:var(--text-dim)" title="Base Histórica em branco neste mês — quem manda é o sistema">não lançado</td>';
+      celDif='<td class="n" style="color:var(--text-dim)">—</td>';
+    } else {
+      var dif=soma-ofi, fecha=Math.abs(dif)<1;
+      celOfi='<td class="n">'+fmtN(ofi)+'</td>';
+      celDif='<td class="n" style="font-weight:900;color:'+(fecha?'#2e7d32':(dif<0?'#c62828':'#ef6c00'))+'">'
+        +(fecha?'✓ fecha':(dif>0?'+':'')+fmtN(dif))+'</td>';
+    }
+
+    return '<tr>'
+      +'<td style="font-weight:800">'+_abcMesRot(ym)+'</td>'
+      +'<td class="n">'+(c.sis?fmtN(c.sis):'·')+'<small>'+c.nSis+' orç.</small></td>'
+      +'<td class="n">'+(c.pla?fmtN(c.pla):'·')+'<small>'+c.nPla+' lanç.</small></td>'
+      +'<td class="n" style="font-weight:900">'+fmtN(soma)+'</td>'
+      +celOfi+celDif
+      +'<td class="n">'+(c.dup?'<span style="color:#ef6c00;font-weight:800" title="lançamento da planilha com data e valor iguais a um orçamento">⚠️ '+c.dup+'</span>':'·')+'</td>'
+      +'</tr>';
+  }).join('');
+
+  var difT=T.somaComp-T.ofi;
+  var rodape='<tr class="tot">'
+    +'<td>TOTAL</td>'
+    +'<td class="n">'+fmtN(T.sis)+'<small>'+T.nSis+' orç.</small></td>'
+    +'<td class="n">'+fmtN(T.pla)+'<small>'+T.nPla+' lanç.</small></td>'
+    +'<td class="n">'+fmtN(T.sis+T.pla)+'<small>todo o período</small></td>'
+    // O total do oficial só pode somar os meses que TÊM oficial lançado, então
+    // ele é comparado com a parte da curva desses mesmos meses — nunca com o
+    // total do período, que inclui meses sem oficial nenhum.
+    +'<td class="n">'+(T.temOfi?fmtN(T.ofi)+'<small>só meses lançados</small>':'—')+'</td>'
+    +'<td class="n" style="color:'+(!T.temOfi?'var(--text-dim)':(Math.abs(difT)<1?'#2e7d32':(difT<0?'#c62828':'#ef6c00')))+'">'
+      +(T.temOfi?(Math.abs(difT)<1?'✓ fecha':(difT>0?'+':'')+fmtN(difT))
+         +'<small>curva '+fmtN(T.somaComp)+' nesses meses</small>':'—')+'</td>'
+    +'<td class="n">'+(T.dup?'⚠️ '+T.dup:'·')+'</td></tr>';
+
+  var sem=_abcSemDataEvento();
+  var notas=[];
+  if(!comparavel){
+    notas.push('O faturamento oficial é do mês inteiro, sem filtro. Tire o filtro de '
+      +(cons?'consultor':'')+(cons&&quando?' e de ':'')+(quando?'situação':'')
+      +' para a comparação valer.');
+  } else if(T.temOfi && Math.abs(difT)>=1){
+    notas.push('<b>A curva está '+(difT<0?'R$ '+fmtN(-difT)+' ABAIXO':'R$ '+fmtN(difT)+' ACIMA')
+      +'</b> do faturamento oficial nos meses lançados. '
+      +(difT<0?'Falta evento no sistema, ou o valor de algum está menor que o do fechamento.'
+              :'Há dinheiro contado duas vezes, ou evento no sistema que não entrou no fechamento.'));
+  } else if(T.temOfi){
+    notas.push('Todos os meses lançados fecham com o oficial.');
+  }
+  if(T.dup) notas.push('⚠️ <b>'+T.dup+' lançamento(s) da planilha</b> com data e valor iguais a um orçamento do sistema — se forem a mesma venda, estão contados duas vezes aqui.');
+  if(sem.length){
+    var vSem=sem.reduce(function(t,x){return t+x.valor;},0);
+    notas.push('⚠️ <b>'+sem.length+' venda(s) ganha(s) sem data do evento</b> ('+fmt(vSem)
+      +') — ficam fora da curva e de qualquer mês: '
+      +sem.slice(0,12).map(function(x){ return eh(x.num||'(sem nº)'); }).join(', ')
+      +(sem.length>12?' e mais '+(sem.length-12):'')+'.');
+  }
+
+  return '<div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin-bottom:12px">'
+    +'<div style="font-size:11.5px;font-weight:800;margin-bottom:3px">🔎 O que a curva soma × faturamento oficial</div>'
+    +'<div style="font-size:10.5px;color:var(--text-dim);line-height:1.6;margin-bottom:10px">'
+      +'<b>Sistema</b> = orçamentos ganhos, pela data do evento · <b>Planilha</b> = lançamentos importados do fechamento (só os sem número de orçamento) · '
+      +'<b>Soma</b> = o que esta curva mostra · <b>Oficial</b> = o que está lançado na Base Histórica da Apresentação Gerencial.'
+      +'</div>'
+    +'<div style="overflow:auto"><table class="abc-conf-tab">'
+    +'<thead><tr><th>Mês</th><th class="n">Sistema</th><th class="n">Planilha</th><th class="n">Soma (curva)</th>'
+      +'<th class="n">Oficial</th><th class="n">Diferença</th><th class="n" title="lançamentos suspeitos de duplicata">⚠️</th></tr></thead>'
+    +'<tbody>'+linhas+rodape+'</tbody></table></div>'
+    +(notas.length?'<div style="font-size:11px;color:var(--text);line-height:1.65;margin-top:10px;border-top:1px solid var(--border);padding-top:9px">'
+        +notas.map(function(n){ return '<div style="margin-top:3px">'+n+'</div>'; }).join('')+'</div>':'')
+    +'</div>';
+}
+
+function _abcMesRot(ym){
+  var dt=new Date(ym+'-01T12:00:00');
+  return MESES_NOMES[dt.getMonth()].substring(0,3)+'/'+ym.slice(2,4);
+}
+
 function _abcPorMes(lista){
   var meses={};
   lista.forEach(function(x){ (meses[x.mes]=meses[x.mes]||[]).push(x); });
@@ -35547,6 +35742,7 @@ function abcRenderDetalhe(){
   else if(_abcAba==='mes') el.innerHTML=_abcPorMes(lista);
   else if(_abcAba==='cliente') el.innerHTML=_abcPorCliente(lista);
   else if(_abcAba==='tipo') el.innerHTML=_abcCruzamento(lista,'tipo','Tipo de evento');
+  else if(_abcAba==='conf') el.innerHTML=_abcConferencia(lista);
   else el.innerHTML=_abcListaEventos(lista);
 }
 
