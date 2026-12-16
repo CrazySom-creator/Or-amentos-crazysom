@@ -32605,11 +32605,17 @@ function escListaEquipeAbrir(){
     +'<button class="btn btn-o btn-sm" onclick="escListaMarcar(\'.esc-lst-v\',false)">nenhum</button></div></div>'
     +'<div style="border:1px solid var(--border);border-radius:6px;padding:6px">'+frotaHtml+'</div></div>'
     +'</div>'
-    +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">'
+    +'<div style="display:flex;gap:10px;justify-content:space-between;align-items:center;margin-top:12px;flex-wrap:wrap">'
+    +'<label style="display:flex;align-items:center;gap:7px;text-transform:none;font-weight:400;color:var(--text);font-size:11.5px;cursor:pointer;margin:0">'
+      +'<input type="checkbox" id="esc-lst-docs" style="width:auto;margin:0">'
+      +'<span>📎 Enviar documentos <span style="color:var(--text-dim)">— sai uma pasta (.zip) com a lista em PDF e uma subpasta por colaborador</span></span></label>'
+    +'<div style="display:flex;gap:8px">'
     +'<button class="btn btn-o btn-sm" onclick="document.getElementById(\'esc-lst-modal\').remove()">Fechar</button>'
     +'<button class="btn btn-o btn-sm" onclick="escListaExportar(\'excel\')">📊 Excel</button>'
     +'<button class="btn btn-r btn-sm" onclick="escListaExportar(\'pdf\')">📄 PDF</button>'
-    +'</div></div>';
+    +'</div></div>'
+    +'<div id="esc-lst-status" style="font-size:11px;color:var(--text-muted);margin-top:6px;min-height:14px;text-align:right"></div>'
+    +'</div>';
   document.body.appendChild(m);
 }
 
@@ -32627,7 +32633,8 @@ function _escListaSelecao(){
     veiculos:vids.map(function(id){ return acha(ESC_FROTA,id); }).filter(Boolean),
     evento:(document.getElementById('esc-lst-evento')||{}).value||'',
     data:(document.getElementById('esc-lst-data')||{}).value||'',
-    local:(document.getElementById('esc-lst-local')||{}).value||''
+    local:(document.getElementById('esc-lst-local')||{}).value||'',
+    comDocumentos:!!(document.getElementById('esc-lst-docs')||{}).checked
   };
 }
 
@@ -32637,7 +32644,19 @@ function escListaExportar(formato){
     alert('⚠️ Marque ao menos um colaborador ou veículo para exportar.');
     return;
   }
-  if(formato==='excel') _escListaExcel(sel); else _escListaPDF(sel);
+  if(formato==='excel'){ _escListaExcel(sel); return; }
+  // Com "enviar documentos" marcado, em vez da folha solta sai a pasta
+  // inteira: a lista em PDF mais os documentos de cada um.
+  var chk=document.getElementById('esc-lst-docs');
+  if(chk && chk.checked){
+    if(!sel.pessoas.length){ alert('⚠️ Marque ao menos um colaborador para enviar os documentos.'); return; }
+    _escListaZip(sel).catch(function(e){
+      var st=document.getElementById('esc-lst-status'); if(st) st.textContent='';
+      alert('⚠️ Não consegui montar a pasta: '+_anxErroAmigavel(e));
+    });
+    return;
+  }
+  _escListaPDF(sel);
 }
 
 function _escListaNomeArquivo(sel, ext){
@@ -32670,9 +32689,135 @@ function _escListaExcel(sel){
   _toastMostrar('📊 Lista da equipe exportada ('+sel.pessoas.length+' pessoa(s), '+sel.veiculos.length+' veículo(s)).','ok');
 }
 
-function _escListaPDF(sel){
-  var w=window.open('','_blank');
-  if(!w){ alert('⚠️ POP-UP BLOQUEADO\n\nLibere os pop-ups deste site para gerar o PDF.'); return; }
+// O miolo da folha e o estilo dela, num lugar só: a mesma marcação serve
+// para a janela do PDF e para o PDF que entra na pasta .zip.
+
+/* ── Pasta (.zip) com a lista e os documentos de cada um ──────────────────
+   Pedido do Fabiano: marcar "enviar documentos" e receber uma pasta com a
+   listagem em PDF e, dentro, uma subpasta por colaborador com os arquivos
+   anexados a ele. O navegador não entrega pasta solta, então o que sai é um
+   .zip — que o Windows abre com dois cliques e já mostra as pastas. O PDF é
+   gerado aqui mesmo, fora da janela de download, para entrar no zip junto
+   dos arquivos.                                                           */
+
+function _escCarregarScript(url, pronto){
+  if(pronto()) return Promise.resolve(true);
+  return new Promise(function(ok){
+    var sc=document.createElement('script');
+    sc.src=url;
+    sc.onload=function(){ ok(pronto()); };
+    sc.onerror=function(){ ok(false); };
+    document.head.appendChild(sc);
+  });
+}
+function _escCarregarJSZip(){
+  return _escCarregarScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
+    function(){ return !!window.JSZip; });
+}
+function _escCarregarHtml2Pdf(){
+  return _escCarregarScript('https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js',
+    function(){ return typeof window.html2pdf==='function'; });
+}
+
+// Nome de pasta/arquivo que o Windows aceita.
+function _escNomePasta(t){
+  return String(t||'').replace(/[\\/:*?"<>|]/g,'-').replace(/\s+/g,' ').trim().substring(0,80) || 'Sem nome';
+}
+
+// Busca o arquivo de um documento, venha ele do Storage ou do banco.
+async function _escBaixarDocumento(d){
+  if(d.local==='storage' && d.url){
+    var r=await fetch(d.url);
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    return await r.blob();
+  }
+  return await _eqdBaixarBanco(d);
+}
+
+async function _escListaZip(sel){
+  var st=document.getElementById('esc-lst-status');
+  function aviso(t){ if(st) st.textContent=t; }
+
+  aviso('⏳ Preparando a pasta...');
+  var okZip=await _escCarregarJSZip();
+  if(!okZip){
+    aviso('');
+    alert('⚠️ Não consegui carregar o compactador (sem internet ou bloqueado pela rede).\n\n'
+      +'Use o 📄 PDF sem a opção de documentos e baixe os arquivos pelo cadastro de cada colaborador.');
+    return;
+  }
+  var zip=new JSZip();
+  var pastaRaiz='Equipe'+(sel.evento?' - '+_escNomePasta(sel.evento):'')+(sel.data?' - '+_dataBR(sel.data).replace(/\//g,'-'):'');
+  var raiz=zip.folder(pastaRaiz);
+
+  // 1) a listagem em PDF, na raiz da pasta
+  aviso('⏳ Gerando o PDF da lista...');
+  var okPdf=await _escCarregarHtml2Pdf();
+  if(okPdf){
+    var palco=document.createElement('div');
+    palco.style.cssText='position:fixed;left:-10000px;top:0;width:794px;background:#fff';
+    palco.innerHTML='<style>'+_escListaEstiloPDF()+'</style><div id="esc-zip-pw" style="background:#fff">'
+      +_escListaCorpoPDF(sel)+'</div>';
+    document.body.appendChild(palco);
+    try{
+      var blobPdf=await html2pdf().set({
+        margin:[10,10,12,10], image:{type:'jpeg',quality:.96},
+        html2canvas:{scale:2,useCORS:true},
+        jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
+        pagebreak:{mode:['css','legacy'],avoid:['tr']}
+      }).from(palco.querySelector('#esc-zip-pw')).outputPdf('blob');
+      raiz.file(_escListaNomeArquivo(sel,'pdf'), blobPdf);
+    }catch(e){
+      console.warn('[Equipe] PDF para o zip:', e&&e.message);
+    }finally{ palco.remove(); }
+  }
+
+  // 2) uma subpasta por colaborador, com os documentos dele
+  var baixados=0, semDocs=0, falhas=[];
+  for(var i=0;i<sel.pessoas.length;i++){
+    var p=sel.pessoas[i];
+    var docs=_eqdDocsDe(p);
+    var pasta=raiz.folder(_escNomePasta(_escNomeDoc(p)));
+    if(!docs.length){
+      semDocs++;
+      // Pasta vazia some do zip; o aviso deixa claro de quem falta documento.
+      pasta.file('SEM DOCUMENTOS ANEXADOS.txt',
+        'Nenhum documento anexado para '+_escNomeDoc(p)+' no cadastro da Logistica.\r\n'
+        +'Anexe em Logistica > Equipe & Frota > editar o colaborador > Documentos.\r\n');
+      continue;
+    }
+    for(var k=0;k<docs.length;k++){
+      var d=docs[k];
+      aviso('⏳ Documentos de '+_escNomeDoc(p)+' — '+(k+1)+' de '+docs.length+'...');
+      try{
+        var blob=await _escBaixarDocumento(d);
+        var ext=(String(d.nome||'').match(/\.[a-z0-9]{1,5}$/i)||[''])[0];
+        var base=_escNomePasta((d.categoria||'Documento')+' - '+String(d.nome||'arquivo').replace(/\.[a-z0-9]{1,5}$/i,''));
+        pasta.file(base+ext, blob);
+        baixados++;
+      }catch(e){
+        falhas.push(_escNomeDoc(p)+' / '+(d.nome||'')+': '+_anxErroAmigavel(e));
+      }
+    }
+  }
+
+  aviso('⏳ Fechando a pasta...');
+  var zipBlob=await zip.generateAsync({type:'blob'});
+  var a=document.createElement('a');
+  var urlZip=URL.createObjectURL(zipBlob);
+  a.href=urlZip;
+  a.download=_escNomePasta(pastaRaiz)+'.zip';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(function(){ URL.revokeObjectURL(urlZip); }, 60000);
+
+  aviso('');
+  var resumo='📦 Pasta gerada: '+sel.pessoas.length+' colaborador(es), '+baixados+' documento(s)';
+  if(semDocs) resumo+=' — '+semDocs+' sem documento anexado';
+  _toastMostrar(resumo+'.', falhas.length?'warn':'ok', 9000);
+  if(falhas.length) alert('⚠️ Alguns documentos não entraram na pasta:\n\n• '+falhas.join('\n• '));
+}
+
+function _escListaCorpoPDF(sel){
   var linhas=sel.pessoas.map(function(p,i){
     return '<tr><td class="n">'+(i+1)+'</td><td><b>'+eh(_escNomeDoc(p))+'</b></td><td>'+eh(p.rg||'—')+'</td>'
       +'<td>'+eh(p.cpf||'—')+'</td><td>'+eh(p.tel||'—')+'</td><td>'+eh(_escFuncoesDe(p).join(' / ')||'—')+'</td></tr>';
@@ -32683,25 +32828,31 @@ function _escListaPDF(sel){
   var cab=[sel.evento?('<div class="ev">'+eh(sel.evento)+'</div>'):'',
            sel.data?('<div class="meta">Data: <b>'+_dataBR(sel.data)+'</b></div>'):'',
            sel.local?('<div class="meta">Local: <b>'+eh(sel.local)+'</b></div>'):''].join('');
-  var html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>Equipe do evento</title>'
-    +'<style>'
-    +'body{font-family:Arial,Helvetica,sans-serif;color:#222;margin:0;padding:18px;font-size:12px}'
+  return '<h1>CRAZY SOM — EQUIPE DO EVENTO</h1>'+cab
+    +'<table><thead><tr><th class="n">#</th><th>Nome</th><th>RG</th><th>CPF</th><th>Telefone</th><th>Função</th></tr></thead>'
+    +'<tbody>'+linhas+'</tbody></table>'
+    +veic
+    +'<div class="rodape">'+sel.pessoas.length+' colaborador(es)'+(sel.veiculos.length?' · '+sel.veiculos.length+' veículo(s)':'')
+    +' · emitido em '+new Date().toLocaleDateString('pt-BR')+'</div>';
+}
+
+function _escListaEstiloPDF(){
+  return 'body{font-family:Arial,Helvetica,sans-serif;color:#222;margin:0;padding:18px;font-size:12px}'
     +'h1{font-size:17px;margin:0 0 2px;color:#c62828}h3{font-size:13px;margin:18px 0 6px}'
     +'.ev{font-size:14px;font-weight:bold;margin-top:6px}.meta{font-size:11px;color:#555}'
     +'table{width:100%;border-collapse:collapse;margin-top:8px}'
     +'th{background:#eee;text-align:left;font-size:10px;text-transform:uppercase;padding:5px 6px;border:1px solid #ccc}'
     +'td{padding:5px 6px;border:1px solid #ddd}.n{width:26px;text-align:center;color:#777}'
     +'tr:nth-child(even) td{background:#fafafa}'
-    +'.rodape{margin-top:16px;font-size:10px;color:#777}'
-    +'</style></head><body>'
-    +'<div id="pw">'
-    +'<h1>CRAZY SOM — EQUIPE DO EVENTO</h1>'+cab
-    +'<table><thead><tr><th class="n">#</th><th>Nome</th><th>RG</th><th>CPF</th><th>Telefone</th><th>Função</th></tr></thead>'
-    +'<tbody>'+linhas+'</tbody></table>'
-    +veic
-    +'<div class="rodape">'+sel.pessoas.length+' colaborador(es)'+(sel.veiculos.length?' · '+sel.veiculos.length+' veículo(s)':'')
-    +' · emitido em '+new Date().toLocaleDateString('pt-BR')+'</div>'
-    +'</div>'
+    +'.rodape{margin-top:16px;font-size:10px;color:#777}';
+}
+
+function _escListaPDF(sel){
+  var w=window.open('','_blank');
+  if(!w){ alert('⚠️ POP-UP BLOQUEADO\n\nLibere os pop-ups deste site para gerar o PDF.'); return; }
+  var html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>Equipe do evento</title>'
+    +'<style>'+_escListaEstiloPDF()+'</style></head><body>'
+    +'<div id="pw">'+_escListaCorpoPDF(sel)+'</div>'
     +'<scr'+'ipt src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></scr'+'ipt>'
     +'<scr'+'ipt>window.onload=function(){'
     +'if(typeof html2pdf!=="function"){document.body.insertAdjacentHTML("afterbegin",'
