@@ -26036,7 +26036,7 @@ function _apresModelo(d){
     blocos:[
       kpi(kpi3[0],1.67,kpi3W,1.55,'BACKLOG JÁ VENDIDO', _apR(b.val), b.qtd+' eventos vendidos a realizar'),
       kpi(kpi3[1],1.67,kpi3W,1.55,'VENDAS GANHAS NO PERÍODO', _apR(f.ganhoVal), f.ganhoQtd+' contratos fechados'),
-      kpi(kpi3[2],1.67,kpi3W,1.55,'TICKET MÉDIO DE VENDA — '+d.ano, _apR(b.ticketVenda), 'base: '+b.vendasQtd+' vendas ganhas'),
+      kpi(kpi3[2],1.67,kpi3W,1.55,'TICKET MÉDIO POR VENDA GANHA — '+d.ano, _apR(b.ticketVenda), 'base: '+b.vendasQtd+' vendas ganhas'),
       {t:'lista',x:0.55,y:3.43,w:6.00,h:2.40,titulo:'VENDAS GANHAS POR MÊS DE EVENTO',cabDir:'QTD · VALOR',
         itens:b.meses.map(function(m){
           return {nome:APRES_MESES_LONGO[m.m].slice(0,3)+'/'+d.ano, qtd:String(m.qtd), pct:m.val/maxMes*100, dir:_apR(m.val)};
@@ -26287,6 +26287,7 @@ function _apresSlideHTML(s){
 //  TELA DO MÓDULO — abertura, filtros, abas e conferência
 // ════════════════════════════════════════════════════════
 async function abrirApresentacao(){
+  try{ await _metaGarantirPlanilha(); }catch(e){}   // mesma fonte da Curva ABC
   if(_moduloBloqueado('dash-apres')) return;
   _abrirOv('apres-ov');
   var hoje=new Date();
@@ -26973,7 +26974,51 @@ function _metaValorConsultorRealizadoEventoMes(consultoresCfg,nome,ym,autoValor)
 // Realizado de um mês: o manual (se preenchido) SOMA ao automático daquele
 // mês — não substitui. Serve pra completar vendas antigas/fora do sistema
 // sem perder o que o sistema já calculou sozinho pelo histórico.
-function _metaRealizadoMes(cfg,mesAno,autoValor){
+// Lançamentos da planilha de fechamento (config/lancamentosExternos) de um
+// mês — a MESMA fonte que a Curva ABC usa. Um lançamento com a mesma data e o
+// mesmo valor de um orçamento do sistema é a mesma venda lançada sem número:
+// fica de fora, senão o mês contaria duas vezes (foi o caso da EXPOAGAS/MKF).
+function _metaPlanilhaMes(ganhosTodos, mesAno, corte){
+  var itens=(typeof _abcImportados!=='undefined' && _abcImportados) ? _abcImportados : [];
+  if(!itens.length) return {valor:0, qtd:0, dup:0};
+  var hoje=new Date().toISOString().split('T')[0];
+  var jaNoSistema={};
+  (ganhosTodos||[]).forEach(function(o){
+    var d=(o.form&&o.form['f-dia'])||'';
+    if(d && d.substring(0,7)===mesAno) jaNoSistema[d+'|'+dashValOrc(o)]=true;
+  });
+  var valor=0, qtd=0, dup=0;
+  itens.forEach(function(x){
+    if(!x || !x.d || !x.v) return;
+    if(String(x.d).substring(0,7)!==mesAno) return;
+    if(corte==='realizado' && !(x.d<hoje)) return;
+    if(corte==='arealizar' && !(x.d>=hoje)) return;
+    if(jaNoSistema[x.d+'|'+x.v]){ dup++; return; }
+    valor+=x.v; qtd++;
+  });
+  return {valor:valor, qtd:qtd, dup:dup};
+}
+
+// Garante que os lançamentos da planilha estejam carregados — Metas e
+// Apresentação passaram a depender deles e podem abrir antes da Curva ABC.
+async function _metaGarantirPlanilha(){
+  if(typeof _abcImportados!=='undefined' && _abcImportados) return _abcImportados;
+  try{ return await abcCarregarImportados(); }catch(e){ return []; }
+}
+
+// Realizado de um mês.
+//  • base 'ganha' (Meta Geral): automático + o lançamento MANUAL do mês, que
+//    é como sempre foi;
+//  • base 'evento' (Meta de Eventos): automático + os lançamentos da PLANILHA,
+//    ignorando o manual. Decisão do Fabiano (16/dez/2026) depois de a Curva
+//    ABC e os Resultados Mensais não baterem: o manual era um total por mês,
+//    digitado antes de a planilha existir, e incluía vendas que o sistema já
+//    contava sozinho — por isso o mesmo faturamento aparecia duas vezes.
+//    Agora as duas telas somam exatamente a mesma coisa.
+function _metaRealizadoMes(cfg,mesAno,autoValor,base,ganhosTodos){
+  if(base==='evento'){
+    return (autoValor||0)+_metaPlanilhaMes(ganhosTodos,mesAno,'realizado').valor;
+  }
   var manual=(cfg&&cfg.realizadoManual&&cfg.realizadoManual[mesAno]);
   if(manual!==undefined && manual!==null) return (autoValor||0)+manual;
   return autoValor;
@@ -26989,7 +27034,7 @@ function _metaResumoAno(cfg,ano,tipo,ganhosTodos){
     var mesAno=ano+'-'+mm;
     var autoLista=tipo==='evento'?_metaMesEventoAuto(ganhosTodos,mesAno,null,'realizado'):_metaMesGanhoAuto(ganhosTodos,mesAno);
     var autoValor=autoLista.reduce(function(t,o){return t+dashValOrc(o);},0);
-    realizado+=_metaRealizadoMes(cfg,mesAno,autoValor);
+    realizado+=_metaRealizadoMes(cfg,mesAno,autoValor,tipo,ganhosTodos);
   }
   var pct=total>0?Math.round(realizado/total*100):0;
   var faltam=total>realizado?total-realizado:0;
@@ -27027,7 +27072,7 @@ function _resKpisMes(cfg, ano, mm, ganhosTodos, cfgAnoAnterior, base){
   var mesAno=ano+'-'+mm;
   var autoValor=_resAutoValorMes(base,ganhosTodos,mesAno);
   var meta=_metaValorMes(cfg,mm);
-  var realizado=_metaRealizadoMes(cfg,mesAno,autoValor);
+  var realizado=_metaRealizadoMes(cfg,mesAno,autoValor,base,ganhosTodos);
   var pct=meta>0?Math.round(realizado/meta*100):0;
   var faltam=meta>realizado?meta-realizado:0;
 
@@ -27040,7 +27085,7 @@ function _resKpisMes(cfg, ano, mm, ganhosTodos, cfgAnoAnterior, base){
   if(cfgAnt){
     var mesAnoAnt=anoAnt+'-'+mmAnt;
     var autoAnt=_resAutoValorMes(base,ganhosTodos,mesAnoAnt);
-    realizadoAnterior=_metaRealizadoMes(cfgAnt,mesAnoAnt,autoAnt);
+    realizadoAnterior=_metaRealizadoMes(cfgAnt,mesAnoAnt,autoAnt,base,ganhosTodos);
     variacaoPct=realizadoAnterior>0?Math.round((realizado-realizadoAnterior)/realizadoAnterior*100):(realizado>0?100:0);
   }
   return {meta:meta,realizado:realizado,pct:pct,faltam:faltam,realizadoAnterior:realizadoAnterior,variacaoPct:variacaoPct};
@@ -27062,7 +27107,7 @@ function _resEvolucaoAno(cfg, ano, ganhosTodos, mesAtual, base){
     var mesAno=ano+'-'+mm;
     var autoValor=_resAutoValorMes(base,ganhosTodos,mesAno);
     var meta=_metaValorMes(cfg,mm);
-    var realizado=_metaRealizadoMes(cfg,mesAno,autoValor);
+    var realizado=_metaRealizadoMes(cfg,mesAno,autoValor,base,ganhosTodos);
     var pct=meta>0?Math.round(realizado/meta*100):0;
     var passado=m<=mesAtual;
     meses.push({mm:mm,nome:MESES_NOMES[m-1],meta:meta,realizado:realizado,pct:pct,passado:passado});
@@ -27121,15 +27166,15 @@ function _resRankingConsultores(consultoresCfg, geralCfg, ano, mm, ganhosTodos, 
 // um mês pode vender bem mas ter poucos eventos acontecendo nele (backlog
 // pra frente) e vice-versa (mês cheio de eventos já vendidos antes).
 function _resComparativoGeralEventos(geralCfg, eventosCfg, ano, mm, ganhosTodos){
-  function calc(cfg,fnAuto){
+  function calc(cfg,fnAuto,base){
     var mesAno=ano+'-'+mm;
     var autoValor=fnAuto(ganhosTodos,mesAno).reduce(function(t,o){return t+dashValOrc(o);},0);
     var meta=_metaValorMes(cfg,mm);
-    var realizado=_metaRealizadoMes(cfg,mesAno,autoValor);
+    var realizado=_metaRealizadoMes(cfg,mesAno,autoValor,base,ganhosTodos);
     var pct=meta>0?Math.round(realizado/meta*100):0;
     return {meta:meta,realizado:realizado,pct:pct};
   }
-  return { geral:calc(geralCfg,_metaMesGanhoAuto), eventos:calc(eventosCfg,_metaMesEventoAuto) };
+  return { geral:calc(geralCfg,_metaMesGanhoAuto,'ganha'), eventos:calc(eventosCfg,_metaMesEventoAuto,'evento') };
 }
 
 // Resumo de ticket médio do ano (YTD) — mesma base de cálculo usada na aba
@@ -27185,7 +27230,8 @@ function _resInsights(kpisMes, evolucao, ranking, comparativo, ticket, mesNome){
     }
   }
   if(ticket && ticket.qtd>0){
-    ins.push('Ticket médio do ano: '+fmt(ticket.ticket)+' (base: '+ticket.qtd+' vendas ganhas).');
+    ins.push('Ticket médio POR VENDA GANHA no ano: '+fmt(ticket.ticket)+' ('+ticket.qtd+' vendas). '
+      +'Na Curva ABC o ticket é POR EVENTO (um evento pode juntar mais de uma venda), por isso os dois números são diferentes de propósito.');
   }
   return ins;
 }
@@ -27278,6 +27324,7 @@ function metasAba(aba){
 }
 
 async function abrirMetas(){
+  try{ await _metaGarantirPlanilha(); }catch(e){}   // mesma fonte da Curva ABC
   if(_moduloBloqueado('dash-metas')) return;
   _abrirOv('metas-ov');
   document.getElementById('meta-ano').value=new Date().getFullYear();
@@ -27451,15 +27498,18 @@ function _metasMontarTabelaMensal(tipo,cfg,ano,ganhosTodos,titulo){
     // o que o título e o rótulo "Realizado" sempre prometeram.
     var autoLista=tipo==='evento'?_metaMesEventoAuto(ganhosTodos,mesAno,null,'realizado'):_metaMesGanhoAuto(ganhosTodos,mesAno);
     var autoValor=autoLista.reduce(function(t,o){return t+dashValOrc(o);},0);
-    var realMes=_metaRealizadoMes(cfg,mesAno,autoValor);
-    var isManual=cfg.realizadoManual&&cfg.realizadoManual[mesAno]!==undefined&&cfg.realizadoManual[mesAno]!==null;
+    var realMes=_metaRealizadoMes(cfg,mesAno,autoValor,tipo,ganhosTodos);
+    var _pl=(tipo==='evento')?_metaPlanilhaMes(ganhosTodos,mesAno,'realizado'):{qtd:0};
+    var isManual=(tipo!=='evento') && cfg.realizadoManual&&cfg.realizadoManual[mesAno]!==undefined&&cfg.realizadoManual[mesAno]!==null;
     realizadoAnoTotal+=realMes;
     var pctAtg=metaMes>0?Math.round(realMes/metaMes*100):0;
     var cor=pctAtg>=100?'#66bb6a':pctAtg>=70?'#ffa726':'#ef5350';
     linhas+='<tr style="border-bottom:1px solid var(--border-strong)">'
       +'<td style="padding:6px 8px;color:#90caf9;font-weight:800">'+MESES_NOMES[m-1]+'</td>'
       +'<td style="text-align:right;color:var(--text-muted)">'+fmt(metaMes)+'</td>'
-      +'<td style="text-align:right;color:'+cor+';font-weight:800">'+fmt(realMes)+(isManual?' <span title="valor manual" style="font-size:9px;color:#ffa726">✏️</span>':'')+'</td>'
+      +'<td style="text-align:right;color:'+cor+';font-weight:800">'+fmt(realMes)
+        +(isManual?' <span title="valor manual" style="font-size:9px;color:#ffa726">✏️</span>':'')
+        +(_pl.qtd?' <span title="inclui '+_pl.qtd+' lançamento(s) da planilha de fechamento'+(_pl.dup?' — '+_pl.dup+' ignorado(s) por já estarem como orçamento':'')+'" style="font-size:9px;color:#90caf9">📋'+_pl.qtd+'</span>':'')+'</td>'
       +'<td style="text-align:center"><span style="padding:2px 8px;border-radius:10px;font-weight:900;font-size:11px;background:'+cor+'22;color:'+cor+';border:1px solid '+cor+'">'+pctAtg+'%</span></td>'
       +'<td style="padding:4px 8px"><div style="position:relative;display:inline-block">'
       +'<span style="position:absolute;left:6px;top:50%;transform:translateY(-50%);font-size:9px;color:var(--text-muted);pointer-events:none">R$</span>'
@@ -27523,8 +27573,9 @@ function _metasMontarTabelaEventosConsolidada(cfg,ano,ganhosTodos){
     var metaMes=_metaValorMes(cfg,mm);
     var vReal=_metaValorEventoMes(ganhosTodos,mesAno,'realizado');
     var vFut =_metaValorEventoMes(ganhosTodos,mesAno,'arealizar');
-    // O manual lançado na tabela de cima é realizado — entra uma vez só.
-    var realComManual=_metaRealizadoMes(cfg,mesAno,vReal);
+    // Realizado = orçamentos do mês + lançamentos da planilha (ver
+    // _metaRealizadoMes): a mesma conta da Curva ABC.
+    var realComManual=_metaRealizadoMes(cfg,mesAno,vReal,'evento',ganhosTodos);
     var manualAdd=realComManual-vReal;
     var totalMes=realComManual+vFut;
     somaReal+=realComManual; somaFuturo+=vFut;
@@ -27820,7 +27871,7 @@ function _metasMontarTabelaTicket(ano,ganhosTodos){
   var ticketGeral=ganhosAno.length>0?Math.round(totalGanho/ganhosAno.length):0;
   var lista=_metasNomes.length?_metasNomes:[];
   var ticketHtml='<div style="background:var(--surface-2);border:1px solid #2e7d32;border-radius:8px;padding:12px;margin-bottom:12px;display:flex;align-items:center;gap:16px">'
-    +'<div><div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;font-weight:800;margin-bottom:2px">🎫 Ticket Médio Geral ('+ano+')</div>'
+    +'<div><div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;font-weight:800;margin-bottom:2px" title="Faturamento do ano dividido pelo número de VENDAS GANHAS. A Curva ABC divide por EVENTO — um evento pode juntar várias vendas, então o número de lá é maior.">🎫 Ticket Médio por venda ganha ('+ano+')</div>'
     +'<div style="font-size:26px;font-weight:900;color:var(--text)">'+fmt(ticketGeral)+'</div>'
     +'<div style="font-size:10px;color:var(--text-dim)">base: '+ganhosAno.length+' vendas ganhas</div></div>'
     +'</div>'
@@ -27862,6 +27913,7 @@ function _metasMontarTabelaTicket(ano,ganhosTodos){
 // ════════════════════════════════════════════════════════
 
 async function abrirResultados(){
+  try{ await _metaGarantirPlanilha(); }catch(e){}   // mesma fonte da Curva ABC
   if(_moduloBloqueado('dash-resultados')) return;
   _abrirOv('resultados-ov');
   document.getElementById('resultados-sub').textContent='Carregando dados...';
@@ -28006,7 +28058,7 @@ function _resultadosMontarHTML(ano,mm){
   // ── Ticket médio (YTD) ──
   var ticketHtml='<div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:14px;margin-bottom:16px">'
     +'<div style="font-size:11px;font-weight:800;color:var(--text-dim);margin-bottom:10px">🎫 Ticket Médio — '+ano+' (acumulado do ano)</div>'
-    +'<div style="margin-bottom:10px"><div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;font-weight:800">Ticket Médio Geral</div><div style="font-size:22px;font-weight:900;color:var(--text)">'+fmt(ticket.ticket)+'</div><div style="font-size:10px;color:var(--text-dim)">base: '+ticket.qtd+' vendas ganhas</div></div>'
+    +'<div style="margin-bottom:10px"><div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;font-weight:800" title="Dividido pelo número de vendas ganhas. Na Curva ABC o ticket é por evento.">Ticket Médio por venda ganha</div><div style="font-size:22px;font-weight:900;color:var(--text)">'+fmt(ticket.ticket)+'</div><div style="font-size:10px;color:var(--text-dim)">base: '+ticket.qtd+' vendas ganhas</div></div>'
     +(ticket.porConsultor.length?'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px">'
       +'<thead><tr style="border-bottom:2px solid var(--R)">'
       +'<th style="text-align:left;padding:6px 8px;color:var(--R);font-size:10px;text-transform:uppercase">Consultor</th>'
@@ -34490,7 +34542,7 @@ function abcRenderResumo(lista,porFaixa,tot){
   el.innerHTML='<div style="display:flex;gap:9px;flex-wrap:wrap;margin-bottom:12px">'
     +_abcTile('Eventos fechados', String(lista.length), 'no período escolhido')
     +_abcTile('Faturamento', fmt(tot), '')
-    +_abcTile('Ticket médio', fmt(tot/lista.length), 'por evento')
+    +_abcTile('Ticket médio', fmt(tot/lista.length), 'por evento (na Apresentação é por venda ganha)')
     +_abcTile('Maior evento', fmt(lista[0].valor), eh(lista[0].cliente))
     +_abcTile('Faixas A + B', qtdAB+' evento(s)', (tot?Math.round(valAB/tot*100):0)+'% do faturamento', '#2e7d32')
     // Com o filtro em "Tudo vendido", a quebra realizado x carteira é a
@@ -34516,23 +34568,18 @@ function abcRenderResumo(lista,porFaixa,tot){
         var d=_abcManualEmDobro(x.ym, x.valor);
         dobro+=d;
         return x.ym.substring(5)+'/'+x.ym.substring(2,4)+' '+fmtN(x.valor)
-          +(d?' <span style="color:#c62828;font-weight:800" title="Esse valor é o total do mês na planilha de fechamento, que inclui '+fmtN(d)+' de vendas que JÁ têm orçamento no sistema — o sistema soma esse pedaço duas vezes em Resultados Mensais">(inclui '+fmtN(d)+' já somado)</span>':'');
+          +(d?' <span style="color:var(--text-dim)" title="Esse total de mês incluía '+fmtN(d)+' de vendas que já têm orçamento no sistema">(incluía '+fmtN(d)+' já somado)</span>':'');
       }).join(' · ');
-      return '<div style="background:rgba(239,108,0,.12);border:1px solid #ef6c00;border-radius:7px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:var(--text)">'
-        +'⚠️ <b>'+fmt(mn.total)+'</b> em lançamentos manuais de <b>Metas → Eventos</b> <b>não entram nesta curva</b>.'
+      return '<div style="background:rgba(21,101,192,.10);border:1px solid #1565c0;border-radius:7px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:var(--text)">'
+        +'ℹ️ Esta curva e o <b>Metas → Eventos</b> somam agora a <b>mesma coisa</b>: orçamentos do sistema + os '
+        +(_abcNImportados||0)+' lançamentos da planilha de fechamento.'
         +'<div style="font-size:10.5px;color:var(--text-dim);margin-top:4px">'
-        +'Cada um é um total de mês, sem cliente nem valor por evento — não há como colocá-los numa faixa A–E sem inventar eventos.'
-        +'<br><b>Por que a Curva ABC e Resultados Mensais não batem:</b> cada relatório soma uma terceira fonte diferente. '
-        +'A curva soma os <b>lançamentos da planilha</b> ('+(_abcNImportados||0)+' linhas), que são eventos de verdade, com data e valor. '
-        +'Resultados Mensais soma o <b>manual de Metas</b> ('+fmt(mn.total)+'), que é um total por mês. '
-        +'São o mesmo faturamento contado de duas maneiras — <b>não some os dois</b>.'
-        +(dobro?'<br><span style="color:#c62828"><b>⚠️ '+fmt(dobro)+' está sendo contado DUAS VEZES em Resultados Mensais.</b> '
-          +'Nos meses marcados abaixo, o valor manual é o total do mês inteiro da planilha de fechamento — '
-          +'e esse total já inclui as vendas que têm orçamento no sistema, que o sistema soma sozinho. '
-          +'<b>O que fazer:</b> depois de importar a planilha aqui, zere o manual desses meses em Metas → Eventos. '
-          +'A parte que não tem orçamento passa a vir da importação, com cliente e data.</span>':'')
-        +(mn.parcial?'<br><b>Atenção:</b> o período escolhido começa ou termina no meio de um mês, e o lançamento manual é sempre do mês inteiro — aqui ele está contado inteiro.':'')
-        +'<br>Meses com lançamento: '+linhas
+        +'Os <b>'+fmt(mn.total)+'</b> de lançamentos MANUAIS que existem em Metas → Eventos <b>não contam mais em lugar nenhum</b>: '
+        +'eram totais de mês, digitados antes de a planilha existir, e incluíam vendas que o sistema já soma sozinho — '
+        +'era isso que fazia o mesmo faturamento aparecer duas vezes. Eles continuam gravados, só não entram na conta; '
+        +'se quiser, apague-os em Metas → Eventos para a tela ficar limpa.'
+        +(mn.parcial?'<br><b>Atenção:</b> o período escolhido começa ou termina no meio de um mês.':'')
+        +'<br>Meses com lançamento manual (fora da conta): '+linhas
         +'</div></div>';
     })()
     +(p?'<div style="background:rgba(46,125,50,.12);border:1px solid #2e7d32;border-radius:7px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:var(--text)">'
@@ -34994,7 +35041,7 @@ function abcExportarPDF(){
       var dobro=0;
       mn.meses.forEach(function(x){ dobro+=_abcManualEmDobro(x.ym,x.valor); });
       return '<div class="cx" style="background:#fff3e0;border-color:#ef6c00">'
-        +'<b>'+fmt(mn.total)+'</b> em lançamentos manuais de Metas → Eventos <b>não entram nesta curva</b> — '
+        +'<b>'+fmt(mn.total)+'</b> em lançamentos manuais de Metas → Eventos não entram em nenhuma conta — '
         +'são totais de mês, sem cliente nem valor por evento, e não podem ser classificados em faixa. '
         +'A curva soma, no lugar deles, os lançamentos da planilha de fechamento, que têm cliente e data. '
         +'São o mesmo faturamento contado de duas maneiras: <b>não some os dois</b>.'
