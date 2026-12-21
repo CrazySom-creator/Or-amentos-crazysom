@@ -452,14 +452,11 @@ body.fundo-travado{position:fixed!important;left:0;right:0;width:100%;overflow:h
 .aviso-item-val{font-size:11.5px;font-weight:800;color:var(--text);white-space:nowrap;text-align:right;min-width:104px;font-variant-numeric:tabular-nums;}
 .aviso-item-st{font-size:9px;font-weight:800;padding:1px 6px;border-radius:3px;border:1px solid;white-space:nowrap;}
 .aviso-item-seta{color:var(--text-dim);font-size:15px;}
-.aviso-item-dt{font-size:11px;font-weight:700;white-space:nowrap;min-width:118px;text-align:left;font-variant-numeric:tabular-nums;color:var(--text);}
-.aviso-item-dt small{font-size:9px;font-weight:800;margin-left:4px;}
 .aviso-mais{padding:8px 15px;font-size:10px;color:var(--text-dim);text-align:center;}
 @media(max-width:620px){
   .aviso-item-cli{white-space:normal;}
   .aviso-item-st{display:none;}
   .aviso-item-val{min-width:0;font-size:11px;}
-  .aviso-item-dt{min-width:0;font-size:10px;}
 }
 .home-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:8px;}
 .home-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:20px 18px;cursor:pointer;transition:all .18s;display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden;}
@@ -3062,7 +3059,8 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-dim);cursor:pointer;padding-bottom:6px" title="Eventos faturados de 2026 que nunca passaram pelo sistema — importados da planilha de fechamento. Só as linhas SEM número de orçamento: as que têm número já estão aqui.">
         <input type="checkbox" id="abc-importados" checked onchange="abcRenderizar()"> incluir lançamentos da planilha
       </label>
-      <button class="btn btn-o btn-sm" id="abc-btn-importar" onclick="abcImportarPlanilha2026()" title="Grava no sistema os lançamentos de 2026 da planilha de fechamento que não têm orçamento" style="display:none">📥 Importar planilha 2026</button>
+      <button class="btn btn-o btn-sm" id="abc-btn-importar" onclick="fechImportarEscolher()" title="Lê o Relatório de Fechamento (.xlsx) e atualiza os lançamentos e o faturamento oficial" style="display:none">📥 Importar fechamento</button>
+      <input type="file" id="abc-fech-file" accept=".xlsx,.xlsm,.xls" style="display:none" onchange="fechImportarArquivo(this)">
       <button class="btn btn-o btn-sm" id="abc-btn-limpar" onclick="abcLimparImportados()" title="Remove os lançamentos importados — os orçamentos do sistema não são afetados" style="display:none">🗑 Limpar importados</button>
       <span id="abc-aviso" style="font-size:10px;color:var(--text-muted);padding-bottom:7px"></span>
     </div>
@@ -3080,6 +3078,24 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       <div class="rel-tab" id="abc-tab-conf" onclick="abcAba('conf')" title="Confere o que a curva soma contra o faturamento oficial da Base Histórica, mês a mês">🔎 Conferência</div>
     </div>
     <div id="abc-detalhe"></div>
+  </div>
+</div>
+
+<div class="ov" id="fech-imp-ov">
+  <div class="modal-box" style="max-width:720px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h2 style="margin:0;font-size:15px" id="fech-imp-titulo">📥 Fechamento</h2>
+      <button class="btn btn-o btn-sm" onclick="fechImportarFechar()">✕</button>
+    </div>
+    <div id="fech-imp-corpo"></div>
+    <label style="display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--text);text-transform:none;font-weight:400;margin:12px 0 0;cursor:pointer">
+      <input type="checkbox" id="fech-imp-hist" checked style="width:auto;margin:0">
+      Atualizar também o <b>faturamento oficial</b> da Base Histórica com o total de cada mês
+    </label>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <button class="btn btn-o btn-sm" onclick="fechImportarFechar()">Cancelar</button>
+      <button class="btn btn-r btn-sm" id="fech-imp-ok" onclick="fechImportarConfirmar()">✅ Importar</button>
+    </div>
   </div>
 </div>
 
@@ -14471,37 +14487,6 @@ function _valorOrcColuna(o){
 }
 function _avisosValor(o){ return _valorOrcColuna(o); }
 
-// Coluna "Data do evento" nos avisos — para priorizar pelo que acontece antes.
-// Usa Início do Evento (f-dia) e, se houver, Fim do Evento (f-dia-fim).
-function _avisosDiasAte(iso){
-  if(!iso||!/^\d{4}-\d{2}-\d{2}/.test(iso)) return null;
-  var p=iso.substring(0,10).split('-');
-  var d=new Date(+p[0],+p[1]-1,+p[2]);
-  var h=new Date(); h=new Date(h.getFullYear(),h.getMonth(),h.getDate());
-  return Math.round((d-h)/86400000);
-}
-function _avisosDataEvento(o){
-  var f=o.form||{};
-  var ini=f['f-dia']||'', fim=f['f-dia-fim']||'';
-  if(!ini) return '<span class="aviso-item-dt" title="Data do evento" style="color:var(--text-dim);font-weight:500">📅 sem data</span>';
-  var br=function(x){ var q=x.substring(0,10).split('-'); return q[2]+'/'+q[1]+'/'+q[0].slice(2); };
-  var txt=br(ini)+(fim&&fim.substring(0,10)!==ini.substring(0,10)?' a '+br(fim):'');
-  var dias=_avisosDiasAte(ini), fimDias=fim?_avisosDiasAte(fim):dias;
-  var cor='var(--text)', tag='';
-  if(fimDias!==null && fimDias<0){ cor='#90a4ae'; tag='já passou'; }
-  else if(dias!==null && dias<=0){ cor='#c62828'; tag='hoje'; }
-  else if(dias!==null && dias<=7){ cor='#c62828'; tag=dias===1?'amanhã':'em '+dias+'d'; }
-  else if(dias!==null && dias<=15){ cor='#e65100'; tag='em '+dias+'d'; }
-  return '<span class="aviso-item-dt" title="Data do evento" style="color:'+cor+'">📅 '+txt
-    +(tag?'<small>'+tag+'</small>':'')+'</span>';
-}
-function _avisosOrdenarPorData(itens){
-  return itens.slice().sort(function(a,b){
-    var da=(a.form&&a.form['f-dia'])||'9999-12-31', db=(b.form&&b.form['f-dia'])||'9999-12-31';
-    return da<db?-1:da>db?1:0;
-  });
-}
-
 function _avisosItemHTML(o){
   var f=o.form||{};
   var cor=HOME_BUSCA_SI_COR[o.st]||'var(--text-dim)';
@@ -14512,7 +14497,6 @@ function _avisosItemHTML(o){
     +'<span class="aviso-item-cli">'+eh(f['f-cliente']||'—')
       +(f['f-nome-evento']?' — '+eh(f['f-nome-evento']):'')
       +'<span style="color:var(--text-dim);font-size:10px">'+quem+'</span></span>'
-    +_avisosDataEvento(o)
     +'<span class="aviso-item-val" title="Valor do orçamento">'+_avisosValor(o)+'</span>'
     +'<span class="aviso-item-st" style="color:'+cor+';border-color:'+cor+';background:'+cor+'1a">'+eh(lbl)+'</span>'
     +'<span class="aviso-item-seta">›</span>'
@@ -14530,7 +14514,7 @@ function _avisosCardHTML(g){
     +'<span class="aviso-seta">'+(aberto?'▲ ocultar':'▼ ver quais')+'</span>'
     +'</div>';
   if(aberto){
-    var mostra=_avisosOrdenarPorData(g.itens).slice(0,AVISOS_MAX_ITENS);
+    var mostra=g.itens.slice(0,AVISOS_MAX_ITENS);
     html+='<div class="aviso-lista">'+mostra.map(_avisosItemHTML).join('');
     if(g.itens.length>mostra.length){
       html+='<div class="aviso-mais">Mostrando '+mostra.length+' de '+g.itens.length+' — veja o restante no painel de Aprovações.</div>';
@@ -27145,19 +27129,17 @@ function _metaPlanilhaMes(ganhosTodos, mesAno, corte){
   var itens=(typeof _abcImportados!=='undefined' && _abcImportados) ? _abcImportados : [];
   if(!itens.length) return {valor:0, qtd:0, dup:0};
   var hoje=new Date().toISOString().split('T')[0];
-  var jaNoSistema={};
-  (ganhosTodos||[]).forEach(function(o){
-    var d=(o.form&&o.form['f-dia'])||'';
-    if(d && d.substring(0,7)===mesAno) jaNoSistema[d+'|'+dashValOrc(o)]=true;
-  });
+  var ix=_lancIndiceSistema(ganhosTodos);
   var valor=0, qtd=0, dup=0;
   itens.forEach(function(x){
     if(!x || !x.d || !x.v) return;
     if(String(x.d).substring(0,7)!==mesAno) return;
     if(corte==='realizado' && !(x.d<hoje)) return;
     if(corte==='arealizar' && !(x.d>=hoje)) return;
-    if(jaNoSistema[x.d+'|'+x.v]){ dup++; return; }
-    valor+=x.v; qtd++;
+    var a=_lancAvaliar(x, ix);
+    if(a.coberto){ dup++; return; }        // o orçamento já está somado
+    if(!a.somar) return;
+    valor+=a.somar; qtd++;
   });
   return {valor:valor, qtd:qtd, dup:dup};
 }
@@ -34290,6 +34272,75 @@ function _abcManualEmDobro(ym, valorManual){
   return p.o;
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+   CASAMENTO PLANILHA × SISTEMA  (reescrito em 21/dez/2026)
+
+   Até aqui o sistema só importava da planilha de fechamento as linhas SEM
+   número de orçamento, e marcava possível duplicata quando data e valor
+   batiam com algum orçamento. Isso errava dos dois lados: deixava de contar
+   a venda cujo orçamento não estava lançado como ganha (ou estava com outro
+   valor), e acusava duplicata onde só havia coincidência.
+
+   Agora a planilha entra INTEIRA, cada linha carregando o número do
+   orçamento quando a planilha tem um. O número é a chave:
+     • todos os números da linha existem como venda ganha → a linha não soma,
+       porque o sistema já conta esses orçamentos;
+     • nenhum número → a linha soma (venda que nunca passou pelo sistema);
+     • parte dos números existe → soma só a diferença, nunca o valor cheio.
+   Com isso o dinheiro não é contado duas vezes e também não desaparece.  */
+
+// Os números de orçamento citados numa linha da planilha. A planilha escreve
+// de várias formas: "20264526 - 20264525", "20264174 / 20264173", "Ctr 4546",
+// "370". Só o formato 20XXXXXX é número de orçamento deste sistema.
+function _lancNums(x){
+  if(x && x.nums && x.nums.length) return x.nums;
+  var m=String((x&&(x.ctr||x.n))||'').match(/\b20\d{6}\b/g);
+  return m||[];
+}
+
+// Índice dos orçamentos GANHOS por número, com o valor que o sistema atribui.
+// Aditivo soma no número do pai: na planilha o evento vem numa linha só.
+function _lancIndiceSistema(ganhos){
+  var ix={};
+  (ganhos||[]).forEach(function(o){
+    var f=o.form||{};
+    var base=_aditivoBaseNum(f['f-num']||'');
+    if(!base) return;
+    if(!ix[base]) ix[base]={valor:0, dia:(f['f-dia']||''), cliente:(f['f-cliente']||''), o:o};
+    ix[base].valor+=dashValOrc(o);
+    if(!ix[base].dia && f['f-dia']) ix[base].dia=f['f-dia'];
+  });
+  return ix;
+}
+
+/* Quanto de uma linha da planilha ainda PRECISA ser somado, e por quê.
+   Devolve {somar, coberto, nums, achados, faltando, difValor}.          */
+function _lancAvaliar(x, ix){
+  var nums=_lancNums(x).slice(), v=Number(x.v)||0;
+  // Além do padrão 20XXXXXX, vale qualquer número citado que EXISTA no
+  // sistema: a numeração pode mudar de ano, e a planilha às vezes escreve
+  // só o miolo. O que não existe continua não sendo orçamento ("370",
+  // "Ctr 4546" são números de contrato de outro controle).
+  if(ix){
+    var cands=String((x&&(x.ctr||x.n))||'').match(/\d+/g)||[];
+    cands.forEach(function(c){ if(ix[c] && nums.indexOf(c)<0) nums.push(c); });
+  }
+  if(!nums.length) return {somar:v, coberto:false, nums:[], achados:[], faltando:[], difValor:0, semNumero:true};
+  var achados=[], faltando=[], soma=0;
+  nums.forEach(function(n){
+    if(ix[n]){ achados.push(n); soma+=ix[n].valor; }
+    else faltando.push(n);
+  });
+  if(!faltando.length){
+    // Tudo já está no sistema: a linha não soma. A diferença de valor entre
+    // os dois é informação de conferência, não dinheiro a acrescentar.
+    return {somar:0, coberto:true, nums:nums, achados:achados, faltando:[], difValor:+(soma-v).toFixed(2)};
+  }
+  var resto=v-soma;
+  return {somar:resto>0?+resto.toFixed(2):0, coberto:false, nums:nums,
+          achados:achados, faltando:faltando, difValor:0, parcial:achados.length>0};
+}
+
 var _abcImportados=null;   // cache do que está gravado em config/lancamentosExternos
 
 async function abcCarregarImportados(){
@@ -34316,6 +34367,229 @@ async function abcImportarPlanilha2026(){
     abcRenderizar();
     _toastMostrar('✅ '+LANC2026.length+' lançamentos importados ('+fmt(tot)+').','',6000);
   }catch(e){ alert('Não foi possível gravar: '+(e&&e.message||e)); }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   IMPORTAR O FECHAMENTO DIRETO DA PLANILHA  (21/dez/2026)
+
+   Antes a lista vinha escrita dentro do próprio sistema, tirada de uma
+   versão da planilha de agosto. Toda vez que a planilha mudava, o sistema
+   ficava para trás — e foi por isso que agosto, setembro, outubro e
+   novembro não batiam.
+
+   Agora o arquivo é lido na hora, no navegador. Nada da planilha fica
+   gravado dentro do index.html, que é público no GitHub Pages: os valores
+   vão direto para o banco, que pede login. Reimportar substitui tudo, então
+   o caminho para corrigir qualquer divergência é sempre o mesmo — atualizar
+   a planilha e importar de novo.
+
+   Lê as abas de um ano no formato do Relatório de Fechamento: cabeçalho com
+   CLIENTE e VALOR CONTRATO, uma linha por evento, e uma linha final sem
+   cliente com o total do mês. O faturamento é o VALOR CONTRATO (bruto), que
+   é a convenção da Base Histórica e dos slides.                          */
+
+var FECH_MESES_ABA=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+var _fechLido=null;   // {ano, meses:[{mm,aba,total,itens:[...]}], itens:[...]}
+
+// "Janeiro 2026", "MARÇO 2026", "JAN.2026", "SETEMBRO 2026 " → {mes, ano}.
+function _fechMesDaAba(nome){
+  var n=String(nome||'').trim().toLowerCase()
+        .replace(/ç/g,'c').replace(/[áàâã]/g,'a').replace(/[éê]/g,'e').replace(/[íì]/g,'i')
+        .replace(/[óôõ]/g,'o').replace(/[úü]/g,'u');
+  var m=n.match(/^([a-z]{3,})\.?\s*(?:de\s*)?(\d{4})$/);
+  if(!m) return null;
+  var i=FECH_MESES_ABA.indexOf(m[1].substring(0,3));
+  return i<0 ? null : {mes:i+1, ano:+m[2]};
+}
+
+function _fechNum(v){
+  if(typeof v==='number') return v;
+  var s2=String(v==null?'':v).replace(/[R$\s.]/g,'').replace(',','.');
+  var n=parseFloat(s2);
+  return isNaN(n)?null:n;
+}
+
+// A planilha escreve a data como data de verdade, como "24/04" ou em branco.
+// Em branco, o lançamento fica no dia 15 do mês da aba e sai marcado, para a
+// conferência poder cobrar o acerto na planilha.
+function _fechData(v, ano, mes){
+  var mm=(mes<10?'0':'')+mes;
+  if(v instanceof Date && !isNaN(v)){
+    var d=('0'+v.getDate()).slice(-2), m2=('0'+(v.getMonth()+1)).slice(-2);
+    return {d:v.getFullYear()+'-'+m2+'-'+d, falha:false};
+  }
+  var t=String(v==null?'':v).trim();
+  var m=t.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?$/);
+  if(m){
+    var a=m[3]||String(ano); if(a.length===2) a='20'+a;
+    return {d:a+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2), falha:false};
+  }
+  return {d:ano+'-'+mm+'-15', falha:true};
+}
+
+function _fechLerAba(ws, ano, mes){
+  var L=XLSX.utils.sheet_to_json(ws,{header:1, defval:'', raw:true});
+  var iCab=-1;
+  for(var i=0;i<Math.min(L.length,20);i++){
+    var row=(L[i]||[]).map(function(c){ return String(c||'').trim().toUpperCase(); });
+    if(row.indexOf('CLIENTE')>=0 && row.join('|').indexOf('VALOR CONTRATO')>=0){ iCab=i; break; }
+  }
+  if(iCab<0) return null;
+  var cab=(L[iCab]||[]).map(function(c){ return String(c||'').trim().toUpperCase(); });
+  var cCli=cab.indexOf('CLIENTE'), cData=cab.indexOf('DATA');
+  var cVal=-1, cNf=-1;
+  cab.forEach(function(c,j){
+    if(c.indexOf('VALOR CONTRATO')>=0 && cVal<0) cVal=j;
+    if(c.indexOf('VALOR NF')>=0 && cNf<0) cNf=j;
+  });
+  if(cCli<0||cVal<0) return null;
+  var cCtr=0;
+  var mm=(mes<10?'0':'')+mes, itens=[], total=null, seq=0;
+  for(var r=iCab+1;r<L.length;r++){
+    var row=L[r]||[];
+    var cli=String(row[cCli]==null?'':row[cCli]).trim();
+    var v=_fechNum(row[cVal]);
+    if(!v) continue;
+    if(!cli && (row[cData]===''||row[cData]==null)){ total=v; continue; }   // linha de total
+    if(!cli) continue;
+    var dt=_fechData(row[cData], ano, mes);
+    var ctr=String(row[cCtr]==null?'':row[cCtr]).trim();
+    seq++;
+    itens.push({n:'PL'+ano+mm+('00'+seq).slice(-3), ctr:ctr,
+                nums:(ctr.match(/\b20\d{6}\b/g)||[]),
+                d:dt.d, semData:dt.falha, c:cli, v:+v.toFixed(2),
+                nf:+( _fechNum(cNf>=0?row[cNf]:0)||0 ).toFixed(2)});
+  }
+  var soma=itens.reduce(function(t,x){return t+x.v;},0);
+  return {mes:mes, mm:ano+'-'+mm, total:total, soma:+soma.toFixed(2), itens:itens};
+}
+
+function fechImportarEscolher(){
+  if(!_abcPodeImportar()){ alert('Seu usuário não tem permissão para importar o fechamento.'); return; }
+  var inp=document.getElementById('abc-fech-file');
+  if(inp){ inp.value=''; inp.click(); }
+}
+
+async function fechImportarArquivo(input){
+  var f=input && input.files && input.files[0];
+  if(!f) return;
+  try{
+    var ok=await _escCarregarLeitorXlsx();
+    if(!ok){ alert('⚠️ Não consegui carregar o leitor de planilhas (sem internet ou bloqueado pela rede).'); return; }
+    var buf=await f.arrayBuffer();
+    var wb=XLSX.read(buf,{type:'array', cellDates:true});
+    // O ano é o mais recente que a planilha tiver — é o que se está fechando.
+    var achados=[];
+    wb.SheetNames.forEach(function(nome){
+      var mi=_fechMesDaAba(nome);
+      if(mi) achados.push({nome:nome, mes:mi.mes, ano:mi.ano});
+    });
+    if(!achados.length){ alert('⚠️ Não encontrei abas de mês nesta planilha.\n\nAs abas precisam se chamar como "Janeiro 2026", "MARÇO 2026".'); return; }
+    var ano=Math.max.apply(null, achados.map(function(x){return x.ano;}));
+    var meses=[];
+    achados.filter(function(x){ return x.ano===ano; }).forEach(function(x){
+      var r=_fechLerAba(wb.Sheets[x.nome], ano, x.mes);
+      if(r){ r.aba=x.nome; meses.push(r); }
+    });
+    if(!meses.length){ alert('⚠️ Encontrei as abas de '+ano+', mas nenhuma no formato esperado (cabeçalho com CLIENTE e VALOR CONTRATO).'); return; }
+    meses.sort(function(a,b){ return a.mes-b.mes; });
+    var itens=[]; meses.forEach(function(m){ itens=itens.concat(m.itens); });
+    _fechLido={ano:ano, meses:meses, itens:itens, arquivo:f.name};
+    fechImportarAbrir();
+  }catch(e){
+    alert('⚠️ Não consegui ler a planilha: '+(e&&e.message||e));
+  }
+}
+
+function fechImportarAbrir(){
+  var L=_fechLido;
+  if(!L) return;
+  var totPlan=L.meses.reduce(function(t,m){ return t+(m.total||m.soma); },0);
+  var totLin=L.itens.reduce(function(t,x){ return t+x.v; },0);
+  var semData=L.itens.filter(function(x){ return x.semData; });
+  var semNum=L.itens.filter(function(x){ return !x.nums.length; });
+
+  var linhas=L.meses.map(function(m){
+    var dif=m.soma-(m.total==null?m.soma:m.total);
+    var ok=Math.abs(dif)<1;
+    return '<tr><td style="font-weight:800">'+_abcMesRot(m.mm)+'</td>'
+      +'<td class="n">'+m.itens.length+'</td>'
+      +'<td class="n">'+fmtN(m.soma)+'</td>'
+      +'<td class="n">'+(m.total==null?'—':fmtN(m.total))+'</td>'
+      +'<td class="n" style="font-weight:800;color:'+(ok?'#2e7d32':'#c62828')+'">'
+        +(m.total==null?'—':(ok?'✓':fmtN(dif)))+'</td></tr>';
+  }).join('');
+
+  document.getElementById('fech-imp-titulo').textContent='📥 Fechamento '+L.ano+' — '+L.arquivo;
+  document.getElementById('fech-imp-corpo').innerHTML=
+     '<div style="font-size:11.5px;color:var(--text-dim);line-height:1.65;margin-bottom:10px">'
+    +'Li <b>'+L.itens.length+' lançamento(s)</b> em '+L.meses.length+' mês(es), somando <b>'+fmt(totLin)+'</b>. '
+    +'A coluna <b>Confere</b> compara a soma das linhas com o total escrito no fim de cada aba — '
+    +'se não bater, é linha que a planilha deixou sem valor ou sem cliente.'
+    +'</div>'
+    +'<div style="overflow:auto;max-height:430px"><table class="abc-conf-tab" style="min-width:420px">'
+    +'<thead><tr><th>Mês</th><th class="n">Linhas</th><th class="n">Soma</th><th class="n">Total da aba</th><th class="n">Confere</th></tr></thead>'
+    +'<tbody>'+linhas
+    +'<tr class="tot"><td>TOTAL '+L.ano+'</td><td class="n">'+L.itens.length+'</td><td class="n">'+fmtN(totLin)+'</td>'
+      +'<td class="n">'+fmtN(totPlan)+'</td><td class="n">'+(Math.abs(totLin-totPlan)<1?'✓':fmtN(totLin-totPlan))+'</td></tr>'
+    +'</tbody></table></div>'
+    +'<div style="font-size:11px;color:var(--text-dim);margin-top:9px;line-height:1.6">'
+    +'<b>'+semNum.length+'</b> lançamento(s) sem número de orçamento — esses são somados como evento próprio. '
+    +'Os demais são casados pelo número com o orçamento do sistema.'
+    +(semData.length?'<br>⚠️ <b>'+semData.length+'</b> sem data na planilha — ficam no dia 15 do mês e aparecem na Conferência.':'')
+    +'</div>';
+  document.getElementById('fech-imp-hist').checked=true;
+  document.getElementById('fech-imp-ov').classList.add('open');
+}
+
+function fechImportarFechar(){ document.getElementById('fech-imp-ov').classList.remove('open'); }
+
+async function fechImportarConfirmar(){
+  var L=_fechLido;
+  if(!L) return;
+  var btn=document.getElementById('fech-imp-ok');
+  if(btn){ btn.disabled=true; btn.textContent='Gravando...'; }
+  try{
+    await fbDb.collection('config').doc('lancamentosExternos').set({
+      itens:L.itens, ano:L.ano, origem:L.arquivo||('Relatório Fechamento '+L.ano),
+      importadoEm:new Date().toISOString(),
+      importadoPor:(usuarioAtual&&usuarioAtual.nome)||''
+    });
+    _abcImportados=L.itens.slice();
+
+    // O faturamento oficial da Base Histórica: o total de cada mês da
+    // planilha. É o número que a Apresentação Gerencial carimba nos meses
+    // fechados, e é o que faz os três painéis contarem a mesma coisa.
+    if(document.getElementById('fech-imp-hist').checked){
+      if(!_apresHist) await apresHistCarregar();
+      var k=String(L.ano);
+      if(!_apresHist[k]) _apresHist[k]={fat:[0,0,0,0,0,0,0,0,0,0,0,0],fatTotal:0,ev:[0,0,0,0,0,0,0,0,0,0,0,0],evTotal:0};
+      L.meses.forEach(function(m){
+        _apresHist[k].fat[m.mes-1]=(m.total==null?m.soma:m.total);
+        _apresHist[k].ev[m.mes-1]=m.itens.length;
+      });
+      // O total do ano passa a ser a soma dos meses: deixar um total antigo
+      // gravado faria a evolução anual contar uma coisa e o mês a mês outra.
+      _apresHist[k].fatTotal=0;
+      _apresHist[k].evTotal=0;
+      await fbDb.collection('config').doc('apresHistorico').set({
+        anos:_apresHist, atualizadoEm:new Date().toISOString(),
+        atualizadoPor:(usuarioAtual&&usuarioAtual.nome)||''
+      });
+      _apresDadosCache=null;
+    }
+    fechImportarFechar();
+    _abcAba='conf';
+    ['consultor','mes','cliente','tipo','eventos','conf'].forEach(function(x){
+      var t=document.getElementById('abc-tab-'+x);
+      if(t) t.classList.toggle('active', x==='conf');
+    });
+    abcRenderizar();
+    _toastMostrar('✅ Fechamento '+L.ano+' importado: '+L.itens.length+' lançamento(s).','',7000);
+  }catch(e){
+    alert('Não foi possível gravar: '+(e&&e.message||e));
+  }
+  if(btn){ btn.disabled=false; btn.textContent='✅ Importar'; }
 }
 
 async function abcLimparImportados(){
@@ -34577,8 +34851,11 @@ function abcDados(){
   // orçamento na unificação, porque não têm nome de evento e cair no mesmo
   // grupo de um orçamento real seria somar o que talvez já esteja somado.
   // Não têm driveId: não há OS para abrir, e o nome não vira link.
-  _abcNImportados=0;
+  _abcNImportados=0; _abcNCobertos=0; _abcNParciais=0;
   if(_abcUsandoImportados()){
+    var ixLanc=_lancIndiceSistema(_dashDadosVendas().filter(function(o){
+      return ((o.dados&&o.dados.comercialStatus)||'')==='ganha';
+    }));
     (_abcImportados||[]).forEach(function(x){
       if(!x||!x.d||!x.v) return;
       if(de && x.d<de) return;
@@ -34586,8 +34863,15 @@ function abcDados(){
       if(cons) return;                       // não têm consultor atribuído
       if(quando==='ja' && x.d>hoje) return;
       if(quando==='falta' && x.d<=hoje) return;
+      // O orçamento citado na linha já está somado? Então a linha não entra —
+      // e quando só parte dele está, entra apenas o que falta.
+      var av=_lancAvaliar(x, ixLanc);
+      if(av.coberto){ _abcNCobertos++; return; }
+      if(!av.somar) return;
+      if(av.parcial) _abcNParciais++;
       out.push({
-        o:null, valor:x.v, faixa:_abcFaixa(x.v), importado:true, grupo:x.g||'',
+        o:null, valor:av.somar, faixa:_abcFaixa(av.somar), importado:true, grupo:x.g||'',
+        parcial:!!av.parcial, numsPlan:av.nums,
         dia:x.d, mes:x.d.substring(0,7), num:x.n||'planilha',
         cliente:x.c||'(sem cliente)', evento:'', consultor:'(planilha)',
         tipo:'(importado)', driveId:''
@@ -34595,20 +34879,10 @@ function abcDados(){
       _abcNImportados++;
     });
   }
-  // Possível duplicata: um lançamento da planilha com a MESMA data e o MESMO
-  // valor de um orçamento do sistema é quase sempre a mesma venda, lançada
-  // sem número na planilha. Foi assim que a EXPOAGAS/MKF apareceu duas vezes.
-  // Não removemos sozinhos — datas e valores podem coincidir de verdade —
-  // mas marcamos, para a conferência ser de olhar e não de procurar.
-  var _porDiaValor={};
-  out.forEach(function(x){ if(!x.importado) _porDiaValor[x.dia+'|'+x.valor]=(x.num||'orçamento'); });
+  // A antiga suspeita por "mesma data e mesmo valor" saiu: dava alarme falso
+  // em coincidência legítima e deixava passar a duplicata de valor diferente.
+  // Quem decide agora é o número do orçamento, em _lancAvaliar.
   _abcNDuplicatas=0;
-  out.forEach(function(x){
-    if(x.importado && _porDiaValor[x.dia+'|'+x.valor]){
-      x.suspeita=_porDiaValor[x.dia+'|'+x.valor];
-      _abcNDuplicatas++;
-    }
-  });
   out.sort(function(a,b){ return b.valor-a.valor; });
   _abcNOrcamentos=out.length;
   if(!_abcUnificando()){
@@ -34625,6 +34899,8 @@ function abcDados(){
 var _abcNOrcamentos=0;
 var _abcNImportados=0;
 var _abcNDuplicatas=0;
+var _abcNCobertos=0;      // linhas da planilha que o sistema já conta
+var _abcNParciais=0;     // linhas que entraram só com a diferença
 
 // Totais por faixa, já com o acumulado de Pareto. A ordem é a de ABC_FAIXAS
 // (do maior porte para o menor), que é o que faz o acumulado significar
@@ -35175,7 +35451,8 @@ function abcRenderizar(){
   var av=document.getElementById('abc-aviso');
   if(av) av.textContent=(juntados>0?'🔗 '+juntados+' orçamento(s) somado(s) ao evento correspondente':'')
     +(_abcNImportados?(juntados>0?' · ':'')+'📥 '+_abcNImportados+' lançamento(s) da planilha':'')
-    +(_abcNDuplicatas?' · ⚠️ '+_abcNDuplicatas+' com data e valor iguais a um orçamento — confira':'');
+    +(_abcNCobertos?' · ✓ '+_abcNCobertos+' linha(s) da planilha já contadas pelo orçamento':'')
+    +(_abcNParciais?' · ⚠️ '+_abcNParciais+' entraram só com a diferença':'');
 
   abcRenderResumo(lista,porFaixa,tot);
   abcRenderGrafico(porFaixa,tot);
@@ -35469,6 +35746,86 @@ function _abcSemDataEvento(){
   });
 }
 
+/* Pendências entre a planilha e o sistema, no período escolhido. Quatro
+   coisas, em ordem de quanto custam a quem lê o relatório:
+     • SEM ORÇAMENTO — a planilha faturou, o número citado não existe no
+       sistema como venda ganha (ou a planilha não citou número nenhum);
+     • VALOR DIVERGENTE — os dois têm o evento, com valores diferentes;
+     • SÓ NO SISTEMA — venda ganha que o fechamento não registra;
+     • SEM DATA — linha da planilha sem data, que caiu no dia 15.          */
+function _abcPendencias(){
+  var de=(document.getElementById('abc-de')||{}).value||'';
+  var ate=(document.getElementById('abc-ate')||{}).value||'';
+  var ganhos=_dashDadosVendas().filter(function(o){
+    return ((o.dados&&o.dados.comercialStatus)||'')==='ganha';
+  });
+  var ix=_lancIndiceSistema(ganhos);
+  var out={semOrc:[], divergente:[], soSistema:[], semData:[], nPlan:0, vPlan:0};
+  var citados={};
+
+  (_abcImportados||[]).forEach(function(x){
+    if(!x||!x.d||!x.v) return;
+    if(de && x.d<de) return;
+    if(ate && x.d>ate) return;
+    out.nPlan++; out.vPlan+=x.v;
+    var av=_lancAvaliar(x, ix);
+    av.achados.forEach(function(n){ citados[n]=true; });
+    if(x.semData) out.semData.push({d:x.d, c:x.c, v:x.v, ctr:x.ctr||''});
+    if(av.semNumero){
+      out.semOrc.push({d:x.d, c:x.c, v:x.v, ctr:'', motivo:'a planilha não cita orçamento'});
+    } else if(av.faltando.length){
+      out.semOrc.push({d:x.d, c:x.c, v:av.somar, ctr:av.faltando.join(' / '),
+        motivo:av.achados.length?'só parte dos orçamentos está no sistema':'o orçamento não está como venda ganha'});
+    } else if(Math.abs(av.difValor)>=1){
+      out.divergente.push({d:x.d, c:x.c, v:x.v, sis:x.v+av.difValor, dif:av.difValor, ctr:av.nums.join(' / ')});
+    }
+  });
+
+  // O outro lado: venda ganha no período que a planilha não cita.
+  var temPlan=(_abcImportados||[]).length>0;
+  if(temPlan){
+    Object.keys(ix).forEach(function(n){
+      if(citados[n]) return;
+      var r=ix[n];
+      if(!r.dia) return;
+      if(de && r.dia<de) return;
+      if(ate && r.dia>ate) return;
+      out.soSistema.push({d:r.dia, c:r.cliente||'(sem cliente)', v:r.valor, ctr:n,
+                          driveId:(r.o&&r.o.driveId)||'', nome:(r.o&&r.o.nome)||''});
+    });
+  }
+  ['semOrc','divergente','soSistema','semData'].forEach(function(k){
+    out[k].sort(function(a,b){ return Math.abs(b.v)-Math.abs(a.v); });
+  });
+  return out;
+}
+
+function _abcPendBloco(tit, cor, itens, desc, colSis){
+  if(!itens.length) return '';
+  var tot=itens.reduce(function(t,x){ return t+Math.abs(colSis?x.dif:x.v); },0);
+  var linhas=itens.slice(0,40).map(function(x){
+    return '<tr'+(x.driveId?' class="abc-pend-linha" data-id="'+eh(x.driveId)+'" data-nome="'+eh(x.nome||'')+'" style="cursor:pointer"':'')+'>'
+      +'<td>'+eh(_dataBR(x.d))+'</td>'
+      +'<td style="color:var(--R);font-weight:800">'+eh(x.ctr||'—')+'</td>'
+      +'<td style="white-space:normal">'+eh(x.c)+'</td>'
+      +(colSis?'<td class="n">'+fmtN(x.v)+'</td><td class="n">'+fmtN(x.sis)+'</td>'
+               +'<td class="n" style="font-weight:800;color:'+(x.dif<0?'#c62828':'#ef6c00')+'">'+(x.dif>0?'+':'')+fmtN(x.dif)+'</td>'
+             :'<td class="n" style="font-weight:800">'+fmtN(x.v)+'</td>')
+      +(x.motivo?'<td style="font-size:10px;color:var(--text-dim);white-space:normal">'+eh(x.motivo)+'</td>':'')
+      +'</tr>';
+  }).join('');
+  return '<div style="margin-top:12px">'
+    +'<div style="font-size:11.5px;font-weight:800;color:'+cor+'">'+tit+' — '+itens.length+' · '+fmt(tot)+'</div>'
+    +'<div style="font-size:10.5px;color:var(--text-dim);margin:2px 0 6px;line-height:1.55">'+desc+'</div>'
+    +'<div style="overflow:auto;max-height:260px"><table class="abc-conf-tab" style="min-width:560px">'
+    +'<thead><tr><th>Data</th><th>Orçamento</th><th>Cliente</th>'
+      +(colSis?'<th class="n">Planilha</th><th class="n">Sistema</th><th class="n">Diferença</th>':'<th class="n">Valor</th>')
+      +(itens[0].motivo?'<th>Motivo</th>':'')+'</tr></thead>'
+    +'<tbody>'+linhas+'</tbody></table></div>'
+    +(itens.length>40?'<div style="font-size:10px;color:var(--text-muted);margin-top:4px">mostrando os 40 maiores de '+itens.length+' — o Excel traz a lista inteira</div>':'')
+    +'</div>';
+}
+
 function _abcConferencia(lista){
   var meses=_abcMesesDoPeriodo();
   if(!meses.length) return '<div class="dash-vazio" style="padding:20px">Escolha um período com data inicial e final.</div>';
@@ -35567,16 +35924,72 @@ function _abcConferencia(lista){
   return '<div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin-bottom:12px">'
     +'<div style="font-size:11.5px;font-weight:800;margin-bottom:3px">🔎 O que a curva soma × faturamento oficial</div>'
     +'<div style="font-size:10.5px;color:var(--text-dim);line-height:1.6;margin-bottom:10px">'
-      +'<b>Sistema</b> = orçamentos ganhos, pela data do evento · <b>Planilha</b> = lançamentos importados do fechamento (só os sem número de orçamento) · '
+      +'<b>Sistema</b> = orçamentos ganhos, pela data do evento · <b>Planilha</b> = o que o fechamento traz e o sistema ainda não tem (a linha cujo orçamento já está aqui não soma de novo) · '
       +'<b>Soma</b> = o que esta curva mostra · <b>Oficial</b> = o que está lançado na Base Histórica da Apresentação Gerencial.'
       +'</div>'
-    +'<div style="overflow:auto"><table class="abc-conf-tab">'
+    +'<div style="overflow:auto"><table class="abc-conf-tab abc-conf-principal">'
     +'<thead><tr><th>Mês</th><th class="n">Sistema</th><th class="n">Planilha</th><th class="n">Soma (curva)</th>'
       +'<th class="n">Oficial</th><th class="n">Diferença</th><th class="n" title="lançamentos suspeitos de duplicata">⚠️</th></tr></thead>'
     +'<tbody>'+linhas+rodape+'</tbody></table></div>'
     +(notas.length?'<div style="font-size:11px;color:var(--text);line-height:1.65;margin-top:10px;border-top:1px solid var(--border);padding-top:9px">'
         +notas.map(function(n){ return '<div style="margin-top:3px">'+n+'</div>'; }).join('')+'</div>':'')
+    +'</div>'
+    + _abcConferenciaPendencias();
+}
+
+function _abcConferenciaPendencias(){
+  if(!(_abcImportados||[]).length){
+    return '<div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px 14px;font-size:11.5px;color:var(--text-dim)">'
+      +'Nenhum fechamento importado ainda. Use <b>📥 Importar fechamento</b> aqui em cima para carregar o Relatório de Fechamento — '
+      +'é ele que permite conferir evento a evento.</div>';
+  }
+  var P=_abcPendencias();
+  var blocos=
+     _abcPendBloco('🔴 Faturado sem orçamento no sistema','#c62828',P.semOrc,
+       'A planilha registra o faturamento, mas o sistema não tem o orçamento como venda ganha — por isso esses valores entram na curva como lançamento da planilha. Lançar a venda no sistema é o que faz os dois pararem de divergir.',false)
+    +_abcPendBloco('🟠 Valor diferente entre os dois','#ef6c00',P.divergente,
+       'O evento está nos dois lugares com valores diferentes. Costuma ser cortesia, patrocínio ou aditivo lançado de um jeito aqui e de outro no fechamento. O oficial manda; o sistema é que precisa de acerto.',true)
+    +_abcPendBloco('🔵 Vendido no sistema, fora do fechamento','#1565c0',P.soSistema,
+       'Venda ganha no período que a planilha não registra. Pode ser evento ainda não faturado — o que é normal no mês corrente — ou venda que ficou de fora do fechamento.',false)
+    +_abcPendBloco('⚠️ Lançamento sem data na planilha','#f9a825',P.semData,
+       'A planilha deixou a data em branco; para não sumir do relatório, o lançamento ficou no dia 15 do mês. Preencher a data na planilha e reimportar resolve.',false);
+
+  return '<div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin-top:12px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap">'
+      +'<div style="font-size:11.5px;font-weight:800">🧾 Pendências — planilha × sistema, evento a evento</div>'
+      +'<button class="btn btn-o btn-sm" onclick="abcExportarPendencias()">📊 Excel das pendências</button></div>'
+    +'<div style="font-size:10.5px;color:var(--text-dim);margin-top:3px">'
+      +P.nPlan+' lançamento(s) do fechamento no período, somando '+fmt(P.vPlan)+'. '
+      +'O casamento é pelo <b>número do orçamento</b> que a planilha cita.</div>'
+    +(blocos||'<div style="font-size:11.5px;color:#2e7d32;font-weight:700;margin-top:10px">✓ Nenhuma pendência: planilha e sistema estão idênticos no período.</div>')
     +'</div>';
+}
+
+function abcExportarPendencias(){
+  var P=_abcPendencias();
+  function esc(v){ v=String(v==null?'':v); return /[;"\n]/.test(v)?('"'+v.replace(/"/g,'""')+'"'):v; }
+  var L=['PENDÊNCIAS — PLANILHA x SISTEMA', _abcPeriodoLabel(), '',
+         ['Situação','Data','Orçamento','Cliente','Valor planilha','Valor sistema','Diferença','Motivo'].map(esc).join(';')];
+  function bloco(rot, itens, comSis){
+    itens.forEach(function(x){
+      L.push([rot, _dataBR(x.d), x.ctr||'', x.c,
+        comSis?x.v.toFixed(2).replace('.',','):x.v.toFixed(2).replace('.',','),
+        comSis?x.sis.toFixed(2).replace('.',','):'',
+        comSis?x.dif.toFixed(2).replace('.',','):'',
+        x.motivo||''].map(esc).join(';'));
+    });
+  }
+  bloco('Faturado sem orçamento', P.semOrc, false);
+  bloco('Valor diferente', P.divergente, true);
+  bloco('Só no sistema', P.soSistema, false);
+  bloco('Sem data na planilha', P.semData, false);
+  if(L.length<=4){ alert('✅ Não há pendências no período escolhido.'); return; }
+  var blob=new Blob(['﻿'+L.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='CrazySom_Pendencias_'+((document.getElementById('abc-de')||{}).value||'').replace(/-/g,'')+'.csv';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  _toastMostrar('📊 Pendências exportadas.','ok');
 }
 
 function _abcMesRot(ym){
@@ -35777,7 +36190,14 @@ function abcRenderDetalhe(){
   else if(_abcAba==='mes') el.innerHTML=_abcPorMes(lista);
   else if(_abcAba==='cliente') el.innerHTML=_abcPorCliente(lista);
   else if(_abcAba==='tipo') el.innerHTML=_abcCruzamento(lista,'tipo','Tipo de evento');
-  else if(_abcAba==='conf') el.innerHTML=_abcConferencia(lista);
+  else if(_abcAba==='conf'){
+    el.innerHTML=_abcConferencia(lista);
+    el.querySelectorAll('.abc-pend-linha').forEach(function(tr){
+      tr.addEventListener('click', function(){
+        if(this.dataset.id) driveCarregar(this.dataset.id, this.dataset.nome||'');
+      });
+    });
+  }
   else el.innerHTML=_abcListaEventos(lista);
 }
 
