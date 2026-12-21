@@ -3082,16 +3082,12 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
 </div>
 
 <div class="ov" id="fech-imp-ov">
-  <div class="modal-box" style="max-width:720px">
+  <div class="modal-box" style="max-width:860px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
       <h2 style="margin:0;font-size:15px" id="fech-imp-titulo">📥 Fechamento</h2>
       <button class="btn btn-o btn-sm" onclick="fechImportarFechar()">✕</button>
     </div>
     <div id="fech-imp-corpo"></div>
-    <label style="display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--text);text-transform:none;font-weight:400;margin:12px 0 0;cursor:pointer">
-      <input type="checkbox" id="fech-imp-hist" checked style="width:auto;margin:0">
-      Atualizar também o <b>faturamento oficial</b> da Base Histórica com o total de cada mês
-    </label>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
       <button class="btn btn-o btn-sm" onclick="fechImportarFechar()">Cancelar</button>
       <button class="btn btn-r btn-sm" id="fech-imp-ok" onclick="fechImportarConfirmar()">✅ Importar</button>
@@ -34389,16 +34385,20 @@ async function abcImportarPlanilha2026(){
    é a convenção da Base Histórica e dos slides.                          */
 
 var FECH_MESES_ABA=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
-var _fechLido=null;   // {ano, meses:[{mm,aba,total,itens:[...]}], itens:[...]}
+// A planilha tem dez anos de abas, escritas à mão ao longo do tempo: há
+// "Desembro 2022", "MARÇO 2021", "JAN.2019". Vale o prefixo de três letras.
+var FECH_ALIAS={des:'dez', mar:'mar', marc:'mar'};
+var _fechLido=null;   // {anos:[{ano,meses,itens,total,soma}], anoLanc}
 
-// "Janeiro 2026", "MARÇO 2026", "JAN.2026", "SETEMBRO 2026 " → {mes, ano}.
 function _fechMesDaAba(nome){
   var n=String(nome||'').trim().toLowerCase()
         .replace(/ç/g,'c').replace(/[áàâã]/g,'a').replace(/[éê]/g,'e').replace(/[íì]/g,'i')
         .replace(/[óôõ]/g,'o').replace(/[úü]/g,'u');
   var m=n.match(/^([a-z]{3,})\.?\s*(?:de\s*)?(\d{4})$/);
   if(!m) return null;
-  var i=FECH_MESES_ABA.indexOf(m[1].substring(0,3));
+  var pre=m[1].substring(0,3);
+  if(FECH_ALIAS[pre]) pre=FECH_ALIAS[pre];
+  var i=FECH_MESES_ABA.indexOf(pre);
   return i<0 ? null : {mes:i+1, ano:+m[2]};
 }
 
@@ -34409,22 +34409,34 @@ function _fechNum(v){
   return isNaN(n)?null:n;
 }
 
-// A planilha escreve a data como data de verdade, como "24/04" ou em branco.
-// Em branco, o lançamento fica no dia 15 do mês da aba e sai marcado, para a
-// conferência poder cobrar o acerto na planilha.
+// Uma linha é o TOTAL do mês quando não tem cliente, ou quando o cliente é a
+// própria palavra "TOTAL"/"FATURAMENTO" — as abas antigas escrevem assim, e
+// contá-la como evento dobrava o mês inteiro.
+function _fechEhTotal(cli, temData){
+  if(/^(total|faturamento|soma|bruto)/i.test(cli)) return true;
+  return !cli && !temData;
+}
+
+/* O mês de um lançamento é o da ABA, não o da célula: o fechamento de
+   dezembro às vezes traz um serviço de novembro que não foi lançado na hora,
+   e é em dezembro que ele faturou. Quando a data cai fora do mês da aba (ou
+   não existe), o lançamento vai para o dia 15 e sai marcado.             */
 function _fechData(v, ano, mes){
-  var mm=(mes<10?'0':'')+mes;
+  var mm=(mes<10?'0':'')+mes, meio=ano+'-'+mm+'-15';
+  var iso='';
   if(v instanceof Date && !isNaN(v)){
-    var d=('0'+v.getDate()).slice(-2), m2=('0'+(v.getMonth()+1)).slice(-2);
-    return {d:v.getFullYear()+'-'+m2+'-'+d, falha:false};
+    iso=v.getFullYear()+'-'+('0'+(v.getMonth()+1)).slice(-2)+'-'+('0'+v.getDate()).slice(-2);
+  } else {
+    var t=String(v==null?'':v).trim();
+    var m=t.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?$/);
+    if(m){
+      var a=m[3]||String(ano); if(a.length===2) a='20'+a;
+      iso=a+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2);
+    }
   }
-  var t=String(v==null?'':v).trim();
-  var m=t.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?$/);
-  if(m){
-    var a=m[3]||String(ano); if(a.length===2) a='20'+a;
-    return {d:a+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2), falha:false};
-  }
-  return {d:ano+'-'+mm+'-15', falha:true};
+  if(!iso) return {d:meio, falha:true, fora:false};
+  if(iso.substring(0,7)!==ano+'-'+mm) return {d:meio, falha:false, fora:true, original:iso};
+  return {d:iso, falha:false, fora:false};
 }
 
 function _fechLerAba(ws, ano, mes){
@@ -34436,32 +34448,39 @@ function _fechLerAba(ws, ano, mes){
   }
   if(iCab<0) return null;
   var cab=(L[iCab]||[]).map(function(c){ return String(c||'').trim().toUpperCase(); });
-  var cCli=cab.indexOf('CLIENTE'), cData=cab.indexOf('DATA');
-  var cVal=-1, cNf=-1;
-  cab.forEach(function(c,j){
-    if(c.indexOf('VALOR CONTRATO')>=0 && cVal<0) cVal=j;
-    if(c.indexOf('VALOR NF')>=0 && cNf<0) cNf=j;
-  });
+  var cCli=cab.indexOf('CLIENTE'), cData=cab.indexOf('DATA');   // as abas antigas não têm DATA
+  var cVal=-1;
+  cab.forEach(function(c,j){ if(c.indexOf('VALOR CONTRATO')>=0 && cVal<0) cVal=j; });
   if(cCli<0||cVal<0) return null;
   var cCtr=0;
-  var mm=(mes<10?'0':'')+mes, itens=[], total=null, seq=0;
+  for(var k=0;k<cab.length;k++){ if(/^(CTR|VENDA|CONTRATO|N[ºO°]?)$/.test(cab[k])){ cCtr=k; break; } }
+
+  var mm=(mes<10?'0':'')+mes, itens=[], total=null, seq=0, semData=0, foraMes=0;
   for(var r=iCab+1;r<L.length;r++){
     var row=L[r]||[];
     var cli=String(row[cCli]==null?'':row[cCli]).trim();
     var v=_fechNum(row[cVal]);
     if(!v) continue;
-    if(!cli && (row[cData]===''||row[cData]==null)){ total=v; continue; }   // linha de total
+    var bruta=(cData>=0?row[cData]:null);
+    var temData=!(bruta===''||bruta==null);
+    // O PRIMEIRO total encontrado é o do mês. Depois dele várias abas trazem
+    // rascunho (conferências de NF, listas soltas de contrato) com valor na
+    // mesma coluna — foi isso que fez outubro/2025 virar R$ 4.910.
+    if(_fechEhTotal(cli, temData)){ total=v; break; }
     if(!cli) continue;
-    var dt=_fechData(row[cData], ano, mes);
+    var dt=_fechData(bruta, ano, mes);
+    if(dt.falha) semData++;
+    if(dt.fora) foraMes++;
     var ctr=String(row[cCtr]==null?'':row[cCtr]).trim();
     seq++;
     itens.push({n:'PL'+ano+mm+('00'+seq).slice(-3), ctr:ctr,
                 nums:(ctr.match(/\b20\d{6}\b/g)||[]),
-                d:dt.d, semData:dt.falha, c:cli, v:+v.toFixed(2),
-                nf:+( _fechNum(cNf>=0?row[cNf]:0)||0 ).toFixed(2)});
+                d:dt.d, semData:!!dt.falha, foraMes:!!dt.fora, dataOriginal:dt.original||'',
+                c:cli, v:+v.toFixed(2)});
   }
   var soma=itens.reduce(function(t,x){return t+x.v;},0);
-  return {mes:mes, mm:ano+'-'+mm, total:total, soma:+soma.toFixed(2), itens:itens};
+  return {mes:mes, mm:ano+'-'+mm, total:total, soma:+soma.toFixed(2), semColData:(cData<0),
+          itens:itens, semData:semData, foraMes:foraMes};
 }
 
 function fechImportarEscolher(){
@@ -34478,67 +34497,99 @@ async function fechImportarArquivo(input){
     if(!ok){ alert('⚠️ Não consegui carregar o leitor de planilhas (sem internet ou bloqueado pela rede).'); return; }
     var buf=await f.arrayBuffer();
     var wb=XLSX.read(buf,{type:'array', cellDates:true});
-    // O ano é o mais recente que a planilha tiver — é o que se está fechando.
-    var achados=[];
+    var porAno={}, ignoradas=[];
     wb.SheetNames.forEach(function(nome){
       var mi=_fechMesDaAba(nome);
-      if(mi) achados.push({nome:nome, mes:mi.mes, ano:mi.ano});
+      if(!mi){ if(!/gr[aá]fico|an[aá]lise|meta|relat[oó]rio/i.test(nome)) ignoradas.push(nome); return; }
+      var r=_fechLerAba(wb.Sheets[nome], mi.ano, mi.mes);
+      if(!r){ ignoradas.push(nome); return; }
+      r.aba=nome;
+      (porAno[mi.ano]=porAno[mi.ano]||[]).push(r);
     });
-    if(!achados.length){ alert('⚠️ Não encontrei abas de mês nesta planilha.\n\nAs abas precisam se chamar como "Janeiro 2026", "MARÇO 2026".'); return; }
-    var ano=Math.max.apply(null, achados.map(function(x){return x.ano;}));
-    var meses=[];
-    achados.filter(function(x){ return x.ano===ano; }).forEach(function(x){
-      var r=_fechLerAba(wb.Sheets[x.nome], ano, x.mes);
-      if(r){ r.aba=x.nome; meses.push(r); }
+    var anos=Object.keys(porAno).map(Number).sort(function(a,b){ return a-b; }).map(function(a){
+      var meses=porAno[a].sort(function(x,y){ return x.mes-y.mes; });
+      var itens=[]; meses.forEach(function(m){ itens=itens.concat(m.itens); });
+      return {ano:a, meses:meses, itens:itens,
+        soma:+meses.reduce(function(t,m){ return t+m.soma; },0).toFixed(2),
+        total:+meses.reduce(function(t,m){ return t+(m.total==null?m.soma:m.total); },0).toFixed(2),
+        semData:meses.reduce(function(t,m){ return t+m.semData; },0),
+        foraMes:meses.reduce(function(t,m){ return t+m.foraMes; },0),
+        semTotal:meses.filter(function(m){ return m.total==null; }).length,
+        semColData:meses.filter(function(m){ return m.semColData; }).length,
+        naoFecha:meses.filter(function(m){ return m.total!=null && Math.abs(m.total-m.soma)>=1; }).length};
     });
-    if(!meses.length){ alert('⚠️ Encontrei as abas de '+ano+', mas nenhuma no formato esperado (cabeçalho com CLIENTE e VALOR CONTRATO).'); return; }
-    meses.sort(function(a,b){ return a.mes-b.mes; });
-    var itens=[]; meses.forEach(function(m){ itens=itens.concat(m.itens); });
-    _fechLido={ano:ano, meses:meses, itens:itens, arquivo:f.name};
+    if(!anos.length){ alert('⚠️ Não encontrei abas de mês nesta planilha.\n\nAs abas precisam se chamar como "Janeiro 2026" ou "MAR.2019".'); return; }
+    _fechLido={anos:anos, arquivo:f.name, ignoradas:ignoradas,
+               anoLanc:anos[anos.length-1].ano};
+    if(!_apresHist){ try{ await apresHistCarregar(); }catch(e){} }
     fechImportarAbrir();
   }catch(e){
     alert('⚠️ Não consegui ler a planilha: '+(e&&e.message||e));
   }
 }
 
+// O que o sistema tem hoje gravado para o ano — para a tela mostrar o que vai
+// mudar antes de mudar.
+function _fechHojeNoSistema(ano){
+  if(!_apresHist) return null;
+  var h=_apresHist[String(ano)];
+  if(!h) return null;
+  var somaMes=(h.fat||[]).reduce(function(t,v){ return t+(v||0); },0);
+  return {total:(h.fatTotal>0?h.fatTotal:somaMes), mensal:somaMes>0, meses:(h.fat||[]).filter(function(v){return v>0;}).length};
+}
+
 function fechImportarAbrir(){
   var L=_fechLido;
   if(!L) return;
-  var totPlan=L.meses.reduce(function(t,m){ return t+(m.total||m.soma); },0);
-  var totLin=L.itens.reduce(function(t,x){ return t+x.v; },0);
-  var semData=L.itens.filter(function(x){ return x.semData; });
-  var semNum=L.itens.filter(function(x){ return !x.nums.length; });
-
-  var linhas=L.meses.map(function(m){
-    var dif=m.soma-(m.total==null?m.soma:m.total);
-    var ok=Math.abs(dif)<1;
-    return '<tr><td style="font-weight:800">'+_abcMesRot(m.mm)+'</td>'
-      +'<td class="n">'+m.itens.length+'</td>'
-      +'<td class="n">'+fmtN(m.soma)+'</td>'
-      +'<td class="n">'+(m.total==null?'—':fmtN(m.total))+'</td>'
-      +'<td class="n" style="font-weight:800;color:'+(ok?'#2e7d32':'#c62828')+'">'
-        +(m.total==null?'—':(ok?'✓':fmtN(dif)))+'</td></tr>';
+  var linhas=L.anos.map(function(a){
+    var hoje=_fechHojeNoSistema(a.ano);
+    var dif=hoje?(a.total-hoje.total):null;
+    var obs=[];
+    if(a.meses.length<12) obs.push(a.meses.length+' mês(es) na planilha');
+    if(a.semTotal) obs.push(a.semTotal+' sem total na aba — vale a soma das linhas');
+    if(a.naoFecha) obs.push('<b style="color:#c62828">'+a.naoFecha+' não fecha(m) com o total da aba</b>');
+    // Aba antiga não tem coluna de data: não é falha de preenchimento, e dela
+    // só se aproveita o total do mês mesmo.
+    if(a.semColData===a.meses.length) obs.push('abas sem coluna de data — só o total do mês é usado');
+    else if(a.semData) obs.push(a.semData+' sem data');
+    if(a.foraMes) obs.push(a.foraMes+' com data de outro mês');
+    return '<tr>'
+      +'<td><label style="display:flex;align-items:center;gap:6px;margin:0;text-transform:none;font-weight:800;cursor:pointer">'
+        +'<input type="checkbox" class="fech-ano" data-ano="'+a.ano+'" checked style="width:auto;margin:0"> '+a.ano+'</label></td>'
+      +'<td class="n">'+a.meses.length+'</td>'
+      +'<td class="n">'+a.itens.length+'</td>'
+      +'<td class="n" style="font-weight:800">'+fmtN(a.total)+'</td>'
+      +'<td class="n" style="color:var(--text-dim)">'+(hoje&&hoje.total?fmtN(hoje.total):'—')+'</td>'
+      +'<td class="n" style="font-weight:800;color:'+(dif===null||Math.abs(dif)<1?'#2e7d32':'#ef6c00')+'">'
+        +(hoje&&hoje.total?(Math.abs(dif)<1?'✓':(dif>0?'+':'')+fmtN(dif)):'novo')+'</td>'
+      +'<td style="font-size:10px;color:var(--text-dim);white-space:normal">'+(obs.join(' · ')||'—')+'</td>'
+      +'</tr>';
   }).join('');
 
-  document.getElementById('fech-imp-titulo').textContent='📥 Fechamento '+L.ano+' — '+L.arquivo;
+  var totGeral=L.anos.reduce(function(t,a){ return t+a.total; },0);
+  var opts=L.anos.map(function(a){
+    return '<option value="'+a.ano+'"'+(a.ano===L.anoLanc?' selected':'')+'>'+a.ano+' — '+a.itens.length+' lançamento(s)</option>';
+  }).join('');
+
+  document.getElementById('fech-imp-titulo').textContent='📥 '+L.arquivo;
   document.getElementById('fech-imp-corpo').innerHTML=
      '<div style="font-size:11.5px;color:var(--text-dim);line-height:1.65;margin-bottom:10px">'
-    +'Li <b>'+L.itens.length+' lançamento(s)</b> em '+L.meses.length+' mês(es), somando <b>'+fmt(totLin)+'</b>. '
-    +'A coluna <b>Confere</b> compara a soma das linhas com o total escrito no fim de cada aba — '
-    +'se não bater, é linha que a planilha deixou sem valor ou sem cliente.'
+    +'Achei <b>'+L.anos.length+' ano(s)</b> na planilha, somando <b>'+fmt(totGeral)+'</b>. '
+    +'Marque os anos cujo <b>faturamento oficial</b> deve ser atualizado na Base Histórica — é ele que a Apresentação Gerencial usa. '
+    +'A coluna <b>Hoje</b> é o que está gravado agora, e a seguinte, o que muda.'
     +'</div>'
-    +'<div style="overflow:auto;max-height:430px"><table class="abc-conf-tab" style="min-width:420px">'
-    +'<thead><tr><th>Mês</th><th class="n">Linhas</th><th class="n">Soma</th><th class="n">Total da aba</th><th class="n">Confere</th></tr></thead>'
-    +'<tbody>'+linhas
-    +'<tr class="tot"><td>TOTAL '+L.ano+'</td><td class="n">'+L.itens.length+'</td><td class="n">'+fmtN(totLin)+'</td>'
-      +'<td class="n">'+fmtN(totPlan)+'</td><td class="n">'+(Math.abs(totLin-totPlan)<1?'✓':fmtN(totLin-totPlan))+'</td></tr>'
-    +'</tbody></table></div>'
-    +'<div style="font-size:11px;color:var(--text-dim);margin-top:9px;line-height:1.6">'
-    +'<b>'+semNum.length+'</b> lançamento(s) sem número de orçamento — esses são somados como evento próprio. '
-    +'Os demais são casados pelo número com o orçamento do sistema.'
-    +(semData.length?'<br>⚠️ <b>'+semData.length+'</b> sem data na planilha — ficam no dia 15 do mês e aparecem na Conferência.':'')
-    +'</div>';
-  document.getElementById('fech-imp-hist').checked=true;
+    +'<div style="overflow:auto;max-height:330px"><table class="abc-conf-tab" style="min-width:620px">'
+    +'<thead><tr><th>Ano</th><th class="n">Meses</th><th class="n">Linhas</th><th class="n">Planilha</th>'
+      +'<th class="n">Hoje</th><th class="n">Muda</th><th>Observações</th></tr></thead>'
+    +'<tbody>'+linhas+'</tbody></table></div>'
+    +'<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">'
+    +'<label style="font-size:10px;color:var(--text-dim);text-transform:uppercase;font-weight:800;letter-spacing:.4px">Ano dos lançamentos (eventos da Curva ABC)</label>'
+    +'<select id="fech-imp-anolanc" style="font-size:11.5px;padding:5px 7px;width:auto;margin-top:4px;text-transform:none">'+opts+'</select>'
+    +'<div style="font-size:10.5px;color:var(--text-dim);margin-top:5px;line-height:1.6">'
+      +'Só o ano escolhido entra como <b>evento</b> na Curva ABC e nas Metas — é o único que tem orçamento no sistema para casar. '
+      +'Dos demais o sistema guarda o total de cada mês, que é o que os gráficos de evolução precisam.'
+      +'</div></div>'
+    +(L.ignoradas.length?'<div style="font-size:10px;color:#ef6c00;margin-top:8px">⚠️ Abas que não consegui ler: '+L.ignoradas.map(eh).join(', ')+'</div>':'');
   document.getElementById('fech-imp-ov').classList.add('open');
 }
 
@@ -34550,34 +34601,49 @@ async function fechImportarConfirmar(){
   var btn=document.getElementById('fech-imp-ok');
   if(btn){ btn.disabled=true; btn.textContent='Gravando...'; }
   try{
+    var sel=document.getElementById('fech-imp-anolanc');
+    var anoLanc=sel?+sel.value:L.anoLanc;
+    var marcados={};
+    Array.prototype.forEach.call(document.querySelectorAll('.fech-ano'), function(c){
+      if(c.checked) marcados[c.dataset.ano]=true;
+    });
+
+    // 1) Os eventos da curva: só o ano escolhido.
+    var doAno=L.anos.filter(function(a){ return a.ano===anoLanc; })[0];
+    var itens=doAno?doAno.itens:[];
     await fbDb.collection('config').doc('lancamentosExternos').set({
-      itens:L.itens, ano:L.ano, origem:L.arquivo||('Relatório Fechamento '+L.ano),
+      itens:itens, ano:anoLanc, origem:L.arquivo||('Relatório Fechamento '+anoLanc),
       importadoEm:new Date().toISOString(),
       importadoPor:(usuarioAtual&&usuarioAtual.nome)||''
     });
-    _abcImportados=L.itens.slice();
+    _abcImportados=itens.slice();
 
-    // O faturamento oficial da Base Histórica: o total de cada mês da
-    // planilha. É o número que a Apresentação Gerencial carimba nos meses
-    // fechados, e é o que faz os três painéis contarem a mesma coisa.
-    if(document.getElementById('fech-imp-hist').checked){
+    // 2) O faturamento oficial, por mês, de cada ano marcado. Onde a aba traz
+    //    o total escrito, vale ele; onde não traz, vale a soma das linhas.
+    var nAnos=0;
+    if(Object.keys(marcados).length){
       if(!_apresHist) await apresHistCarregar();
-      var k=String(L.ano);
-      if(!_apresHist[k]) _apresHist[k]={fat:[0,0,0,0,0,0,0,0,0,0,0,0],fatTotal:0,ev:[0,0,0,0,0,0,0,0,0,0,0,0],evTotal:0};
-      L.meses.forEach(function(m){
-        _apresHist[k].fat[m.mes-1]=(m.total==null?m.soma:m.total);
-        _apresHist[k].ev[m.mes-1]=m.itens.length;
+      L.anos.forEach(function(a){
+        if(!marcados[a.ano]) return;
+        var k=String(a.ano);
+        if(!_apresHist[k]) _apresHist[k]={fat:[0,0,0,0,0,0,0,0,0,0,0,0],fatTotal:0,ev:[0,0,0,0,0,0,0,0,0,0,0,0],evTotal:0};
+        a.meses.forEach(function(m){
+          _apresHist[k].fat[m.mes-1]=(m.total==null?m.soma:m.total);
+          _apresHist[k].ev[m.mes-1]=m.itens.length;
+        });
+        // O total do ano passa a ser a soma dos meses: um total antigo gravado
+        // faria a evolução anual contar uma coisa e o mês a mês outra.
+        _apresHist[k].fatTotal=0;
+        _apresHist[k].evTotal=0;
+        nAnos++;
       });
-      // O total do ano passa a ser a soma dos meses: deixar um total antigo
-      // gravado faria a evolução anual contar uma coisa e o mês a mês outra.
-      _apresHist[k].fatTotal=0;
-      _apresHist[k].evTotal=0;
       await fbDb.collection('config').doc('apresHistorico').set({
         anos:_apresHist, atualizadoEm:new Date().toISOString(),
         atualizadoPor:(usuarioAtual&&usuarioAtual.nome)||''
       });
       _apresDadosCache=null;
     }
+
     fechImportarFechar();
     _abcAba='conf';
     ['consultor','mes','cliente','tipo','eventos','conf'].forEach(function(x){
@@ -34585,7 +34651,8 @@ async function fechImportarConfirmar(){
       if(t) t.classList.toggle('active', x==='conf');
     });
     abcRenderizar();
-    _toastMostrar('✅ Fechamento '+L.ano+' importado: '+L.itens.length+' lançamento(s).','',7000);
+    _toastMostrar('✅ '+itens.length+' lançamento(s) de '+anoLanc
+      +(nAnos?' · faturamento oficial de '+nAnos+' ano(s) atualizado':'')+'.','',7000);
   }catch(e){
     alert('Não foi possível gravar: '+(e&&e.message||e));
   }
