@@ -27126,6 +27126,7 @@ function _metaPlanilhaMes(ganhosTodos, mesAno, corte){
   if(!itens.length) return {valor:0, qtd:0, dup:0};
   var hoje=new Date().toISOString().split('T')[0];
   var ix=_lancIndiceSistema(ganhosTodos);
+  var ixT=_lancIndiceTodos(ganhosTodos);
   var valor=0, qtd=0, dup=0;
   itens.forEach(function(x){
     if(!x || !x.d || !x.v) return;
@@ -27133,6 +27134,11 @@ function _metaPlanilhaMes(ganhosTodos, mesAno, corte){
     if(corte==='realizado' && !(x.d<hoje)) return;
     if(corte==='arealizar' && !(x.d>=hoje)) return;
     var a=_lancAvaliar(x, ix);
+    // Número que aponta para outro cliente não cobre nada: a linha vale por
+    // si, senão o faturamento some por causa de um número trocado.
+    var refN=null;
+    a.nums.forEach(function(n){ if(!refN && ixT[n]) refN=ixT[n]; });
+    if(refN && !_lancMesmoNegocio(x, refN)){ valor+=x.v; qtd++; return; }
     if(a.coberto){ dup++; return; }        // o orçamento já está somado
     if(!a.somar) return;
     valor+=a.somar; qtd++;
@@ -34380,6 +34386,98 @@ function _lancMotivoEtapa(r){
   return 'o orçamento está '+(ap?ap.toLowerCase()+', ':'')+'na etapa '+et+' — falta marcar Venda Ganha';
 }
 
+/* ── O número citado é mesmo daquele orçamento? ───────────────────────────
+   Pedido do Fabiano (22/dez/2026), depois do 20266167: a planilha lançou o
+   faturamento da SOCIEDADE BRASILEIRA DE AUDITORIA MÉDICA com o número de
+   um orçamento que, no sistema, é da UNIÃO BRASILEIRA DE EDUCAÇÃO. Casar só
+   pelo número atribui o dinheiro ao negócio errado — e, pior, em silêncio.
+
+   Então o número passa a ser conferido contra o NOME. Quando os dois não se
+   parecem, o sistema não herda nada do orçamento, mostra os dois nomes lado
+   a lado e procura no cadastro um orçamento que combine melhor com o que a
+   planilha escreveu, para sugerir a troca.                               */
+
+// Palavras que não distinguem ninguém: razão social genérica, forma
+// societária e os substantivos que a planilha usa para nomear evento.
+var LANC_STOP={de:1,da:1,do:1,das:1,dos:1,para:1,com:1,por:1,
+  ltda:1,epp:1,eireli:1,cia:1,mei:1,
+  sociedade:1,associacao:1,instituto:1,fundacao:1,uniao:1,federacao:1,sindicato:1,
+  brasileira:1,brasileiro:1,brasil:1,nacional:1,estadual:1,municipal:1,
+  empresa:1,comercio:1,servicos:1,industria:1,grupo:1,centro:1,
+  evento:1,eventos:1,festa:1,jantar:1,almoco:1,congresso:1,feira:1,show:1,
+  producoes:1,producao:1,agencia:1,locacao:1,geral:1,estande:1,estandes:1};
+
+function _lancNorm(t){
+  return String(t||'').toLowerCase()
+    .replace(/[áàâãä]/g,'a').replace(/[éèêë]/g,'e').replace(/[íìîï]/g,'i')
+    .replace(/[óòôõö]/g,'o').replace(/[úùûü]/g,'u').replace(/ç/g,'c');
+}
+function _lancTokens(t){
+  var out={}, p=_lancNorm(t).split(/[^a-z0-9]+/);
+  p.forEach(function(w){ if(w.length>=4 && !LANC_STOP[w] && !/^\d+$/.test(w)) out[w]=1; });
+  return out;
+}
+function _lancOverlap(a,b){
+  var n=0; Object.keys(a).forEach(function(w){ if(b[w]) n++; });
+  return n;
+}
+// O nome que a planilha escreveu combina com esse orçamento? Compara com o
+// cliente E com o nome do evento, porque a planilha às vezes escreve um e
+// às vezes o outro.
+function _lancNomeBate(txtPlan, ref){
+  if(!ref) return false;
+  var a=_lancTokens(txtPlan);
+  if(!Object.keys(a).length) return true;        // sem nada para comparar, não acusa
+  var b=_lancTokens((ref.cliente||'')+' '+(ref.evento||''));
+  if(!Object.keys(b).length) return true;
+  return _lancOverlap(a,b)>0;
+}
+
+/* Nome diferente NÃO é prova de número trocado: a planilha muitas vezes
+   escreve o nome do evento ("Noite dos Museus") e o sistema guarda o cliente
+   que paga ("Prefeitura de Canoas"). Tratar isso como número errado faria o
+   mesmo faturamento ser contado duas vezes.
+
+   Então o nome só condena quando VALOR e DATA também discordam. Com os três
+   batendo é o mesmo negócio, seja qual for o nome; com o nome fora e o valor
+   e a data juntos, é a planilha escrevendo o evento; com os três diferentes,
+   é número trocado.                                                      */
+function _lancMesmoNegocio(x, ref){
+  if(!ref) return false;
+  if(_lancNomeBate(x.c, ref)) return true;
+  var va=Number(ref.valor)||0, vb=Number(x.v)||0;
+  var perto=Math.abs(va-vb) <= Math.max(1, 0.02*Math.max(Math.abs(va),Math.abs(vb)));
+  if(!perto) return false;
+  if(!ref.dia || !x.d) return false;
+  var dias=Math.abs((new Date(ref.dia)-new Date(x.d))/86400000);
+  return dias<=15;
+}
+
+/* Procura no cadastro um orçamento que combine melhor com o que a planilha
+   escreveu. Ordena por: mais palavras em comum, depois valor mais próximo,
+   depois data mais próxima. Só sugere quando há ao menos uma palavra em
+   comum — chute sem base atrapalha mais do que ajuda.                    */
+function _lancCandidato(x, idx, excluir){
+  var a=_lancTokens(x.c);
+  if(!Object.keys(a).length) return null;
+  var melhor=null;
+  Object.keys(idx).forEach(function(num){
+    if(excluir && excluir.indexOf(num)>=0) return;
+    var r=idx[num];
+    if(!r._tk) r._tk=_lancTokens((r.cliente||'')+' '+(r.evento||''));
+    var ov=_lancOverlap(a, r._tk);
+    if(!ov) return;
+    var dv=Math.abs((r.valor||0)-(x.v||0));
+    var dd=(r.dia && x.d) ? Math.abs((new Date(r.dia)-new Date(x.d))/86400000) : 999;
+    var c={num:num, ref:r, ov:ov, dv:dv, dd:dd};
+    if(!melhor || c.ov>melhor.ov || (c.ov===melhor.ov && (c.dd<melhor.dd ||
+       (c.dd===melhor.dd && c.dv<melhor.dv)))) melhor=c;
+  });
+  if(!melhor) return null;
+  if(melhor.dd>120) return null;                  // longe demais no tempo
+  return melhor;
+}
+
 var _abcImportados=null;   // cache do que está gravado em config/lancamentosExternos
 
 async function abcCarregarImportados(){
@@ -34961,7 +35059,7 @@ function abcDados(){
   // orçamento na unificação, porque não têm nome de evento e cair no mesmo
   // grupo de um orçamento real seria somar o que talvez já esteja somado.
   // Não têm driveId: não há OS para abrir, e o nome não vira link.
-  _abcNImportados=0; _abcNCobertos=0; _abcNParciais=0; _abcNIdentificados=0;
+  _abcNImportados=0; _abcNCobertos=0; _abcNParciais=0; _abcNIdentificados=0; _abcNSuspeitos=0;
   if(_abcUsandoImportados()){
     var vendas=_dashDadosVendas();
     var ixLanc=_lancIndiceSistema(vendas.filter(function(o){
@@ -34974,16 +35072,31 @@ function abcDados(){
       if(ate && x.d>ate) return;
       if(quando==='ja' && x.d>hoje) return;
       if(quando==='falta' && x.d<=hoje) return;
+      var av=_lancAvaliar(x, ixLanc);
+      // Primeiro: o número citado é mesmo desse cliente? Se aponta para outra
+      // empresa, ele não serve nem para dar a linha como já contada — senão o
+      // faturamento sumiria por causa de um número digitado errado.
+      var ref=null;
+      _lancAvaliar(x, ixTodos).achados.forEach(function(n){ if(!ref && ixTodos[n]) ref=ixTodos[n]; });
+      if(ref && !_lancMesmoNegocio(x, ref)){
+        _abcNSuspeitos++; _abcNImportados++;
+        if(cons) return;                     // sem dono conhecido, fica fora do filtro
+        out.push({
+          o:null, valor:x.v, faixa:_abcFaixa(x.v), importado:true, grupo:x.g||'',
+          suspeito:true, numsPlan:av.nums,
+          dia:x.d, mes:x.d.substring(0,7), num:x.n||'planilha',
+          cliente:x.c||'(sem cliente)', evento:'', consultor:'(planilha)',
+          tipo:'(importado)', driveId:''
+        });
+        return;
+      }
       // O orçamento citado na linha já está somado? Então a linha não entra —
       // e quando só parte dele está, entra apenas o que falta.
-      var av=_lancAvaliar(x, ixLanc);
       if(av.coberto){ _abcNCobertos++; return; }
       if(!av.somar) return;
       // O orçamento existe, só não está como ganho: o faturamento é dele, e
       // com ele vêm consultor, tipo e nome do evento. Sem isso o dinheiro
       // entrava anônimo e sumia do ranking.
-      var ref=null;
-      _lancAvaliar(x, ixTodos).achados.forEach(function(n){ if(!ref && ixTodos[n]) ref=ixTodos[n]; });
       if(cons && (!ref || (ref.consultor||'')!==cons)) return;
       if(av.parcial) _abcNParciais++;
       if(ref) _abcNIdentificados++;
@@ -35024,6 +35137,7 @@ var _abcNDuplicatas=0;
 var _abcNCobertos=0;      // linhas da planilha que o sistema já conta
 var _abcNParciais=0;     // linhas que entraram só com a diferença
 var _abcNIdentificados=0; // linhas que acharam o orçamento, só não ganho
+var _abcNSuspeitos=0;    // número citado aponta para um cliente diferente
 
 // Totais por faixa, já com o acumulado de Pareto. A ordem é a de ABC_FAIXAS
 // (do maior porte para o menor), que é o que faz o acumulado significar
@@ -35576,6 +35690,7 @@ function abcRenderizar(){
     +(_abcNImportados?(juntados>0?' · ':'')+'📥 '+_abcNImportados+' lançamento(s) da planilha':'')
     +(_abcNCobertos?' · ✓ '+_abcNCobertos+' linha(s) da planilha já contadas pelo orçamento':'')
     +(_abcNIdentificados?' · 🔎 '+_abcNIdentificados+' com orçamento achado, faltando marcar Venda Ganha':'')
+    +(_abcNSuspeitos?' · ❗ '+_abcNSuspeitos+' com número apontando para outro cliente':'')
     +(_abcNParciais?' · ⚠️ '+_abcNParciais+' entraram só com a diferença':'');
 
   abcRenderResumo(lista,porFaixa,tot);
@@ -35885,7 +36000,7 @@ function _abcPendencias(){
   });
   var ix=_lancIndiceSistema(ganhos);
   var ixTodos=_lancIndiceTodos(_dashDadosVendas());
-  var out={semOrc:[], divergente:[], soSistema:[], semData:[], nPlan:0, vPlan:0, nEtapa:0, vEtapa:0};
+  var out={semOrc:[], divergente:[], trocado:[], soSistema:[], semData:[], nPlan:0, vPlan:0, nEtapa:0, vEtapa:0};
   var citados={};
 
   (_abcImportados||[]).forEach(function(x){
@@ -35894,8 +36009,22 @@ function _abcPendencias(){
     if(ate && x.d>ate) return;
     out.nPlan++; out.vPlan+=x.v;
     var av=_lancAvaliar(x, ix);
-    av.achados.forEach(function(n){ citados[n]=true; });
     if(x.semData) out.semData.push({d:x.d, c:x.c, v:x.v, ctr:x.ctr||''});
+    // Número citado que aponta para um cliente sem nada a ver: trocado.
+    var refQ=null;
+    av.nums.forEach(function(n){ if(!refQ && ixTodos[n]) refQ=ixTodos[n]; });
+    if(refQ && !_lancMesmoNegocio(x, refQ)){
+      var cand=_lancCandidato(x, ixTodos, av.nums);
+      out.trocado.push({d:x.d, c:x.c, v:x.v, ctr:av.nums.join(' / '),
+        cSis:refQ.cliente||'(sem cliente)', evSis:refQ.evento||'',
+        sugNum:cand?cand.num:'', sugCli:cand?(cand.ref.cliente||''):'',
+        sugVal:cand?cand.ref.valor:0, sugDia:cand?cand.ref.dia:'',
+        driveId:(refQ.o&&refQ.o.driveId)||'', nome:(refQ.o&&refQ.o.nome)||'',
+        motivo:cand?('talvez seja o '+cand.num+' — '+(cand.ref.cliente||'')+', '+fmt(cand.ref.valor))
+                   :'nenhum outro orçamento do cadastro combina com esse nome'});
+      return;                               // não marca como citado: o número é de outro
+    }
+    av.achados.forEach(function(n){ citados[n]=true; });
     if(av.semNumero){
       out.semOrc.push({d:x.d, c:x.c, v:x.v, ctr:'', motivo:'a planilha não cita orçamento'});
     } else if(av.faltando.length){
@@ -35905,7 +36034,7 @@ function _abcPendencias(){
       av.faltando.forEach(function(n){ if(!ref && ixTodos[n]){ ref=ixTodos[n]; achado=n; } });
       var mot = av.achados.length ? 'só parte dos orçamentos está no sistema' : _lancMotivoEtapa(ref);
       if(ref){ out.nEtapa++; out.vEtapa+=av.somar; }
-      out.semOrc.push({d:x.d, c:(ref&&ref.cliente)||x.c, v:av.somar,
+      out.semOrc.push({d:x.d, c:x.c, cSis:(ref&&ref.cliente)||'', v:av.somar,
         ctr:av.faltando.join(' / '), motivo:mot,
         driveId:(ref&&ref.o&&ref.o.driveId)||'', nome:(ref&&ref.o&&ref.o.nome)||'',
         etapa:ref?(ref.etapa||'sem'):'', num:achado});
@@ -35927,7 +36056,7 @@ function _abcPendencias(){
                           driveId:(r.o&&r.o.driveId)||'', nome:(r.o&&r.o.nome)||''});
     });
   }
-  ['semOrc','divergente','soSistema','semData'].forEach(function(k){
+  ['semOrc','divergente','trocado','soSistema','semData'].forEach(function(k){
     out[k].sort(function(a,b){ return Math.abs(b.v)-Math.abs(a.v); });
   });
   return out;
@@ -35940,7 +36069,11 @@ function _abcPendBloco(tit, cor, itens, desc, colSis){
     return '<tr'+(x.driveId?' class="abc-pend-linha" data-id="'+eh(x.driveId)+'" data-nome="'+eh(x.nome||'')+'" style="cursor:pointer"':'')+'>'
       +'<td>'+eh(_dataBR(x.d))+'</td>'
       +'<td style="color:var(--R);font-weight:800">'+eh(x.ctr||'—')+'</td>'
-      +'<td style="white-space:normal">'+eh(x.c)+'</td>'
+      +'<td style="white-space:normal">'+eh(x.c)
+        // Quando o orçamento citado está em outro nome, os dois aparecem: foi
+        // o que faltou no 20266167 e fez o número errado passar batido.
+        +(x.cSis&&x.cSis!==x.c?'<div style="font-size:10px;color:#ef6c00">no sistema: '+eh(x.cSis)
+            +(x.evSis?' · '+eh(x.evSis):'')+'</div>':'')+'</td>'
       +(colSis?'<td class="n">'+fmtN(x.v)+'</td><td class="n">'+fmtN(x.sis)+'</td>'
                +'<td class="n" style="font-weight:800;color:'+(x.dif<0?'#c62828':'#ef6c00')+'">'+(x.dif>0?'+':'')+fmtN(x.dif)+'</td>'
              :'<td class="n" style="font-weight:800">'+fmtN(x.v)+'</td>')
@@ -36086,6 +36219,9 @@ function _abcConferenciaPendencias(){
        'O evento está nos dois lugares com valores diferentes. Costuma ser cortesia, patrocínio ou aditivo lançado de um jeito aqui e de outro no fechamento. O oficial manda; o sistema é que precisa de acerto.',true)
     +_abcPendBloco('🔵 Vendido no sistema, fora do fechamento','#1565c0',P.soSistema,
        'Venda ganha no período que a planilha não registra. Pode ser evento ainda não faturado — o que é normal no mês corrente — ou venda que ficou de fora do fechamento.',false)
+    +_abcPendBloco('🟣 Número aponta para outro cliente','#6a1b9a',P.trocado,
+       'A planilha cita um orçamento que, no sistema, está em nome de outra empresa. Quase sempre é número trocado na hora de lançar o fechamento. '
+       +'Enquanto estiver assim o sistema <b>não usa</b> o consultor nem o tipo desse orçamento, para não pôr o faturamento na conta de quem não vendeu.',false)
     +_abcPendBloco('⚠️ Lançamento sem data na planilha','#f9a825',P.semData,
        'A planilha deixou a data em branco; para não sumir do relatório, o lançamento ficou no dia 15 do mês. Preencher a data na planilha e reimportar resolve.',false);
 
@@ -36107,7 +36243,7 @@ function abcExportarPendencias(){
          ['Situação','Data','Orçamento','Cliente','Valor planilha','Valor sistema','Diferença','Motivo'].map(esc).join(';')];
   function bloco(rot, itens, comSis){
     itens.forEach(function(x){
-      L.push([rot, _dataBR(x.d), x.ctr||'', x.c,
+      L.push([rot, _dataBR(x.d), x.ctr||'', x.c+(x.cSis&&x.cSis!==x.c?' [no sistema: '+x.cSis+']':''),
         comSis?x.v.toFixed(2).replace('.',','):x.v.toFixed(2).replace('.',','),
         comSis?x.sis.toFixed(2).replace('.',','):'',
         comSis?x.dif.toFixed(2).replace('.',','):'',
@@ -36115,6 +36251,7 @@ function abcExportarPendencias(){
     });
   }
   bloco('Faturado sem orçamento', P.semOrc, false);
+  bloco('Número aponta para outro cliente', P.trocado, false);
   bloco('Valor diferente', P.divergente, true);
   bloco('Só no sistema', P.soSistema, false);
   bloco('Sem data na planilha', P.semData, false);
