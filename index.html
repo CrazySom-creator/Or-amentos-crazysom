@@ -35618,19 +35618,28 @@ function abcRenderGrafico(porFaixa,tot){
   var maxV=Math.max.apply(null,porFaixa.map(function(x){return x.valor;}))||1;
   var passo=larg/porFaixa.length;
   var bw=Math.min(78,passo*0.55);
+  // A linha azul mostra a PARTICIPAÇÃO de cada faixa no faturamento (pedido
+  // do Fabiano, 22/dez/2026) — antes era o acumulado de Pareto. Como nenhuma
+  // faixa costuma passar de um terço do total, a escala da direita se ajusta
+  // ao maior valor: com o eixo fixo em 100% a linha ficaria achatada no pé
+  // do gráfico, encostada nas barras, e ilegível.
+  var maxPct=Math.max.apply(null,porFaixa.map(function(x){return x.pctVal;}))||1;
+  var escMax=Math.min(100, Math.max(20, Math.ceil(maxPct/10)*10));
 
-  var barras='', linha='', pontos='', rotulos='';
+  var barras='', linha='', pontos='', rotulos='', valores='';
   porFaixa.forEach(function(x,i){
     var cx=mE+passo*i+passo/2;
     var h=Math.round(x.valor/maxV*alt);
     var y=mT+alt-h;
     barras+='<rect x="'+(cx-bw/2)+'" y="'+y+'" width="'+bw+'" height="'+Math.max(h,1)+'" rx="3" fill="'+x.faixa.cor+'"></rect>';
-    if(x.valor>0) barras+='<text x="'+cx+'" y="'+(y-5)+'" text-anchor="middle" font-size="11" font-weight="800" fill="#444">'+fmtN(x.valor)+'</text>';
-    var yAc=mT+alt-Math.round(x.acVal/100*alt);
+    // O valor da barra é desenhado depois da linha azul, senão ela passa por
+    // cima do número e corta a leitura.
+    if(x.valor>0) valores+='<text x="'+cx+'" y="'+(y-5)+'" text-anchor="middle" font-size="11" font-weight="800" fill="#444" stroke="#fff" stroke-width="3" paint-order="stroke">'+fmtN(x.valor)+'</text>';
+    var yAc=mT+alt-Math.round(x.pctVal/escMax*alt);
     linha+=(i?' L':'M')+cx+' '+yAc;
     // Pastilha branca atrás do número: sobre a barra escura o texto azul
     // sumia. O ponto da curva é justamente o que precisa ser lido.
-    var txt=x.acVal.toFixed(0)+'%';
+    var txt=x.pctVal.toFixed(0)+'%';
     var lw=txt.length*6.5+8;
     pontos+='<rect x="'+(cx-lw/2)+'" y="'+(yAc-21)+'" width="'+lw+'" height="15" rx="7" fill="#fff" stroke="#1565c0" stroke-width="1"></rect>'
       +'<text x="'+cx+'" y="'+(yAc-10)+'" text-anchor="middle" font-size="10" font-weight="800" fill="#1565c0">'+txt+'</text>'
@@ -35640,24 +35649,23 @@ function abcRenderGrafico(porFaixa,tot){
       +'<text x="'+cx+'" y="'+(mT+alt+45)+'" text-anchor="middle" font-size="10" font-weight="700" fill="#666">'+x.qtd+' evento'+(x.qtd===1?'':'s')+'</text>';
   });
 
-  // Linha dos 80% — a régua de Pareto, para o olho achar onde a curva cruza.
-  var y80=mT+alt-Math.round(0.8*alt);
+  // A régua dos 80% saiu junto com o acumulado: 80% da participação de uma
+  // faixa sozinha não quer dizer nada. A leitura de Pareto continua escrita
+  // em palavras no quadro verde acima do gráfico.
   var grade='';
-  [0,25,50,75,100].forEach(function(p){
-    var y=mT+alt-Math.round(p/100*alt);
+  [0,0.25,0.5,0.75,1].forEach(function(f){
+    var y=mT+alt-Math.round(f*alt);
     grade+='<line x1="'+mE+'" y1="'+y+'" x2="'+(W-mD)+'" y2="'+y+'" stroke="#e8e8e8"></line>'
-      +'<text x="'+(W-mD+6)+'" y="'+(y+4)+'" font-size="9" fill="#1565c0">'+p+'%</text>';
+      +'<text x="'+(W-mD+6)+'" y="'+(y+4)+'" font-size="9" fill="#1565c0">'+Math.round(f*escMax)+'%</text>';
   });
 
   el.innerHTML='<div style="background:#fff;border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:12px;overflow-x:auto">'
-    +'<div style="font-size:11px;font-weight:800;color:#444;margin:2px 0 4px">Faturamento por faixa · linha azul = acumulado (Pareto)</div>'
+    +'<div style="font-size:11px;font-weight:800;color:#444;margin:2px 0 4px">Faturamento por faixa · <span style="color:#1565c0">linha azul = quanto cada faixa representa do faturamento</span></div>'
     +'<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;min-width:620px;height:auto;display:block">'
     +grade
-    +'<line x1="'+mE+'" y1="'+y80+'" x2="'+(W-mD)+'" y2="'+y80+'" stroke="#1565c0" stroke-dasharray="5 4" stroke-width="1.5"></line>'
-    +'<text x="'+(W-mD-4)+'" y="'+(y80-5)+'" text-anchor="end" font-size="9.5" font-weight="800" fill="#1565c0">80% do faturamento</text>'
     +barras
     +'<path d="'+linha+'" fill="none" stroke="#1565c0" stroke-width="2.5"></path>'
-    +pontos+rotulos
+    +valores+pontos+rotulos
     +'<text x="'+(mE-8)+'" y="'+(mT+8)+'" text-anchor="end" font-size="9" fill="#888">'+fmtN(maxV)+'</text>'
     +'<text x="'+(mE-8)+'" y="'+(mT+alt)+'" text-anchor="end" font-size="9" fill="#888">0</text>'
     +'</svg></div>';
