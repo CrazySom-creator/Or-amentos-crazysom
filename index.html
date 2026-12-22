@@ -3269,6 +3269,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       <div><button class="btn btn-r btn-sm" onclick="dashAtualizar(true)" title="Rebusca os orçamentos do Drive antes de filtrar, pra nunca mostrar dados desatualizados (ex.: uma venda marcada Ganha há pouco)">📊 Aplicar</button></div>
     </div>
 
+    <div id="dash-base-aviso" style="font-size:10px;color:var(--text-muted);line-height:1.55;margin:-4px 0 10px"></div>
     <div id="dash-corpo"><div class="dash-loading">⏳ Carregando orçamentos do Drive...</div></div>
   </div>
 </div>
@@ -25081,6 +25082,22 @@ function dashRenderizar(){
   var total  = _dashDados.length;
   document.getElementById('dash-sub').textContent = total+' orçamentos carregados';
 
+  // Este painel mede o FUNIL, não o faturamento: a base é o orçamento do
+  // sistema, pela data que o filtro escolher. A Curva ABC e a Apresentação
+  // medem faturamento, pela data do EVENTO, e usam a planilha nos meses
+  // anteriores ao corte. Os dois números são diferentes de propósito — e
+  // ficava caro descobrir isso sozinho, então a tela declara.
+  (function(){
+    var av=document.getElementById('dash-base-aviso');
+    if(!av) return;
+    var td=(document.getElementById('dash-tipo-data')||{}).value||'f-data';
+    var rotD=td==='f-dia'?'data do evento':(td==='fechamento'?'data do fechamento':'data de criação do orçamento');
+    av.innerHTML='<b>Base:</b> funil de vendas — orçamentos validados do sistema, pela '+rotD+'.'
+      +' Não é o faturamento: a <b>Curva ABC</b> e a <b>Apresentação Gerencial</b> contam pela data do evento'
+      +(typeof fechCorte==='function'?' e usam a planilha de fechamento até '+_fechCorteRot():'')
+      +', então os totais são diferentes de propósito.';
+  })();
+
   var COM_COR = {enviada:'#1565c0',negociacao:'#e65100',standby:'#5d4037',ganha:'#2e7d32',perdida:'#c62828'};
   var COM_LBL = {enviada:'📤 Proposta Enviada',negociacao:'🤝 Em Negociação',standby:'⏸️ Standby',ganha:'🏆 Venda Ganha',perdida:'❌ Venda Perdida'};
   var SI_COR  = {rascunho:'#546e7a',analise:'#1565c0',gerencial:'#e65100',diretoria:'#6a1b9a',aprovado:'#2e7d32',revisao:'#c62828'};
@@ -27160,7 +27177,7 @@ function _metaRealizadoMes(cfg,mesAno,autoValor,base,ganhosTodos){
     // Uma fonte por mês: antes do corte, o total da planilha; a partir dele,
     // só o que o sistema tem. Nunca os dois somados.
     if(_fonteDoMes(mesAno)==='planilha'){
-      var pl=_metaPlanilhaMes(ganhosTodos,mesAno,'realizado').valor;
+      var pl=_metaPlanilhaMes(ganhosTodos,mesAno,null).valor;
       // Planilha ainda não importada: melhor mostrar o que o sistema tem do
       // que zerar o mês e fazer o painel inteiro parecer vazio.
       return pl || (autoValor||0);
@@ -27180,7 +27197,7 @@ function _metaResumoAno(cfg,ano,tipo,ganhosTodos){
   for(var m=1;m<=12;m++){
     var mm=(m<10?'0':'')+m;
     var mesAno=ano+'-'+mm;
-    var autoLista=tipo==='evento'?_metaMesEventoAuto(ganhosTodos,mesAno,null,'realizado'):_metaMesGanhoAuto(ganhosTodos,mesAno);
+    var autoLista=tipo==='evento'?_metaMesEventoAuto(ganhosTodos,mesAno,null,null):_metaMesGanhoAuto(ganhosTodos,mesAno);
     var autoValor=autoLista.reduce(function(t,o){return t+dashValOrc(o);},0);
     realizado+=_metaRealizadoMes(cfg,mesAno,autoValor,tipo,ganhosTodos);
   }
@@ -27645,12 +27662,14 @@ function _metasMontarTabelaMensal(tipo,cfg,ano,ganhosTodos,titulo){
     var mm=(m<10?'0':'')+m;
     var mesAno=ano+'-'+mm;
     var metaMes=_metaValorMes(cfg,mm);
-    // 'evento' = Meta de Eventos: conta só evento com data já passada, que é
-    // o que o título e o rótulo "Realizado" sempre prometeram.
-    var autoLista=tipo==='evento'?_metaMesEventoAuto(ganhosTodos,mesAno,null,'realizado'):_metaMesGanhoAuto(ganhosTodos,mesAno);
+    // O mês conta INTEIRO, inclusive o que ainda vai acontecer nele: é assim
+    // que a Curva ABC, os Resultados Mensais e a Apresentação contam, e o
+    // painel se chama "Realizados + Já Vendidos". Com o corte por data só
+    // aqui, o mês corrente ficava menor que nas outras telas.
+    var autoLista=tipo==='evento'?_metaMesEventoAuto(ganhosTodos,mesAno,null,null):_metaMesGanhoAuto(ganhosTodos,mesAno);
     var autoValor=autoLista.reduce(function(t,o){return t+dashValOrc(o);},0);
     var realMes=_metaRealizadoMes(cfg,mesAno,autoValor,tipo,ganhosTodos);
-    var _pl=(tipo==='evento')?_metaPlanilhaMes(ganhosTodos,mesAno,'realizado'):{qtd:0};
+    var _pl=(tipo==='evento')?_metaPlanilhaMes(ganhosTodos,mesAno,null):{qtd:0};
     var isManual=(tipo!=='evento') && cfg.realizadoManual&&cfg.realizadoManual[mesAno]!==undefined&&cfg.realizadoManual[mesAno]!==null;
     realizadoAnoTotal+=realMes;
     var pctAtg=metaMes>0?Math.round(realMes/metaMes*100):0;
