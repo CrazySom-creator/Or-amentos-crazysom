@@ -1729,6 +1729,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       <div class="rel-tab" onclick="admAba('painelled')">🟥 Painéis de LED</div>
       <div class="rel-tab" onclick="admAba('estoqueeq')">📦 Estoque de Equipamento</div>
       <div class="rel-tab" onclick="admAba('precos')">💵 Tabela de Preços</div>
+      <div class="rel-tab" onclick="admAba('listas')">📋 Listas por Cliente</div>
       <div class="rel-tab" onclick="admAba('anexos')">📎 Anexos</div>
       <div class="rel-tab" onclick="admAba('googleagenda')">🗓️ Google Agenda</div>
       <div class="rel-tab" onclick="admAba('contrato')">✍️ Assinatura do Contrato</div>
@@ -1856,6 +1857,18 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
         <b>Orçamentos já existentes não mudam.</b> Cada orçamento guarda o preço de cada item no momento em que foi lançado; é isso que permite reabrir um orçamento antigo e ver exatamente os valores que o cliente recebeu. A tabela nova vale do próximo lançamento em diante.
       </p>
       <div id="precos-lista"></div>
+    </div>
+    <!-- ABA Listas de Preco por Cliente -->
+    <div class="rel-pane" id="admpane-listas">
+      <p style="font-size:11px;color:var(--text-muted);margin-bottom:10px;line-height:1.6">
+        Tabelas de preço <b>por cliente</b>, para as parcerias com hotéis e centros de eventos.
+        A lista nasce com o <b>catálogo inteiro</b> e os valores de hoje — edite só o que for diferente.<br>
+        Quando você elaborar um orçamento para esse cliente, o sistema puxa os valores da lista dele:
+        no seletor de itens, <b>★</b> marca o preço que veio da lista e <b>◦</b> o que está fora dela e entrou pela tabela normal.<br>
+        O <b>reajuste anual</b> é um percentual aplicado de uma vez a toda a lista (ou só à seção filtrada), e cada reajuste fica registrado.
+        <b>Orçamentos já salvos não mudam</b> — cada um guarda o preço do momento em que foi lançado.
+      </p>
+      <div id="listas-corpo"></div>
     </div>
     <!-- ABA Estoque de Equipamento (provisorio) -->
     <div class="rel-pane" id="admpane-estoqueeq">
@@ -3796,8 +3809,8 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
 <div class="card">
   <div class="st">👤 Dados do Cliente</div>
   <div class="g3">
-    <div style="position:relative"><label>Nome / Razão Social</label><div class="irow"><input id="f-cliente" placeholder="Nome ou Razão Social" oninput="marcarAlterado();clienteBuscarSugestoes(this.value)" onblur="setTimeout(clienteFecharSugestoes,200)"><button type="button" class="btn btn-o btn-sm" onclick="clienteAbrirBuscaModal()" title="Buscar cliente cadastrado">🔍</button></div><div id="f-cliente-sugest"></div></div>
-    <div><label>CNPJ / CPF</label><div class="irow"><input id="f-doc" placeholder="00.000.000/0001-00" oninput="fmtDoc(this);marcarAlterado();clienteVerificarDoc()"><button class="btn btn-o btn-sm" onclick="buscaCNPJ()">🔍</button></div><div class="hint" id="doc-st"></div><div id="f-cliente-hist-status" style="margin-top:4px"></div></div>
+    <div style="position:relative"><label>Nome / Razão Social</label><div class="irow"><input id="f-cliente" placeholder="Nome ou Razão Social" oninput="marcarAlterado();clienteBuscarSugestoes(this.value);lpAvisoOrc()" onblur="setTimeout(clienteFecharSugestoes,200)"><button type="button" class="btn btn-o btn-sm" onclick="clienteAbrirBuscaModal()" title="Buscar cliente cadastrado">🔍</button></div><div id="f-cliente-sugest"></div><div id="lp-aviso-orc" style="margin-top:5px"></div></div>
+    <div><label>CNPJ / CPF</label><div class="irow"><input id="f-doc" placeholder="00.000.000/0001-00" oninput="fmtDoc(this);marcarAlterado();clienteVerificarDoc();lpAvisoOrc()"><button class="btn btn-o btn-sm" onclick="buscaCNPJ()">🔍</button></div><div class="hint" id="doc-st"></div><div id="f-cliente-hist-status" style="margin-top:4px"></div></div>
     <div><label>E-mail</label><input id="f-email" type="email" placeholder="cliente@empresa.com.br" oninput="marcarAlterado()"></div>
   </div>
   <div class="g3">
@@ -8348,6 +8361,503 @@ var PRECOS={
    corrigir o que não ficou bom e só então publicar.
    ══════════════════════════════════════════════════════════════════════════ */
 
+/* ══════════════════════════════════════════════════════════════════════════
+   LISTAS DE PREÇO POR CLIENTE  (pedido do Fabiano, 28/dez/2026)
+
+   "temos parcerias com hotéis e centros de eventos onde aplicamos valores
+   diferentes". A tabela do sistema é uma só; estas listas são tabelas
+   paralelas, cada uma amarrada a um cliente do cadastro.
+
+   Decisões dele:
+   • a lista nasce com o CATÁLOGO INTEIRO já preenchido com os valores de
+     hoje — edita-se só o que é diferente. É como funciona um acordo com
+     hotel: desconto em quase tudo, não em três itens;
+   • item que não está na lista entra pelo preço padrão, MARCADO na tela,
+     para o que está fora do acordo se ver na hora;
+   • o casamento é pelo CNPJ/CPF, e pelo nome quando o documento ainda não
+     foi digitado.
+
+   A lista guarda o valor de cada item, não um percentual: acordo comercial
+   é valor combinado, e um reajuste na tabela geral não pode mexer sozinho
+   no que foi negociado. O reajuste anual é um botão aqui dentro.
+
+   Orçamento já salvo não muda: como no resto do sistema, cada orçamento
+   guarda o preço de cada item no momento do lançamento.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+var LISTAS_PRECO=[];        // [{id, cliNome, cliDoc, obs, itens:{sec:{chave:valor}}, ...}]
+var _lpEditando=null;       // cópia de trabalho da lista aberta no editor
+var _lpBusca='';
+var _lpSecFiltro='';
+
+function _lpSoDigitos(d){ return String(d||'').replace(/\D/g,''); }
+
+async function listasPrecoCarregar(){
+  try{
+    var snap=await fbDb.collection('config').doc('listasPreco').get();
+    LISTAS_PRECO=(snap.exists && snap.data() && snap.data().listas)||[];
+  }catch(e){ console.warn('listasPrecoCarregar:',e); LISTAS_PRECO=LISTAS_PRECO||[]; }
+  return LISTAS_PRECO;
+}
+
+async function _lpSalvarFirestore(){
+  try{
+    await fbDb.collection('config').doc('listasPreco').set({
+      listas:LISTAS_PRECO,
+      atualizadoEm:new Date().toISOString(),
+      atualizadoPor:(usuarioAtual&&usuarioAtual.nome)||''
+    });
+    return true;
+  }catch(e){ console.warn('_lpSalvarFirestore:',e); return false; }
+}
+
+/* A lista de um cliente. Documento primeiro — ele não muda e não tem
+   homônimo; o nome é a reserva, para o orçamento que ainda não teve o CNPJ
+   digitado. Nome compara normalizado, senão "Hotel Deville S/A" e "HOTEL
+   DEVILLE SA" seriam dois clientes diferentes.                           */
+function _lpPorCliente(doc, nome){
+  var d=_lpSoDigitos(doc);
+  var achou=null;
+  if(d) achou=(LISTAS_PRECO||[]).filter(function(L){ return _lpSoDigitos(L.cliDoc)===d; })[0]||null;
+  if(achou) return achou;
+  var n=_precoNorm(nome);
+  if(!n) return null;
+  return (LISTAS_PRECO||[]).filter(function(L){ return _precoNorm(L.cliNome)===n; })[0]||null;
+}
+
+// A lista que vale para o orçamento aberto agora.
+function _lpDoOrcamento(){
+  try{
+    if(!(LISTAS_PRECO||[]).length) return null;
+    var doc=(typeof gv==='function')?gv('f-doc'):'';
+    var nome=(typeof gv==='function')?gv('f-cliente'):'';
+    return _lpPorCliente(doc, nome);
+  }catch(e){ return null; }
+}
+
+// O preço de um item nessa lista, ou null quando o item não está nela.
+function _lpPrecoItem(L, sec, nome){
+  if(!L || !L.itens) return null;
+  var m=L.itens[sec];
+  if(!m) return null;
+  var v=m[_precoNorm(nome)];
+  return (v===undefined||v===null)?null:(Number(v)||0);
+}
+
+// Catálogo inteiro de uma seção, no formato {n,v}, para montar a lista nova.
+function _lpCatalogoSecao(sec){
+  var base=[];
+  try{ base=_itensDisponiveisSecao(sec)||[]; }catch(e){ base=(PRECOS[sec]||[]).slice(); }
+  return base.map(function(it){ return {n:it.n, v:Number(it.v)||0}; });
+}
+
+function _lpSecsCatalogo(){
+  return (typeof SECS_BASE!=='undefined' && SECS_BASE.length) ? SECS_BASE.slice()
+       : ['som','video','luz','estrutura','servico','logistica','extra'];
+}
+
+function _lpNovaDoCatalogo(){
+  var itens={};
+  _lpSecsCatalogo().forEach(function(sec){
+    itens[sec]={};
+    _lpCatalogoSecao(sec).forEach(function(it){ itens[sec][_precoNorm(it.n)]=it.v; });
+  });
+  return itens;
+}
+
+// Quantos itens dessa lista estão diferentes do preço de tabela — é o número
+// que diz, de relance, o tamanho do acordo.
+function _lpQtdDiferentes(L){
+  var n=0, tot=0;
+  _lpSecsCatalogo().forEach(function(sec){
+    _lpCatalogoSecao(sec).forEach(function(it){
+      var v=_lpPrecoItem(L, sec, it.n);
+      if(v===null) return;
+      tot++;
+      if(Math.abs(v-(Number(it.v)||0))>0.009) n++;
+    });
+  });
+  return {dif:n, total:tot};
+}
+
+/* O orçamento precisa dizer, sem o usuário procurar, que está usando uma
+   tabela diferente da padrão — senão um valor fora do esperado vira dúvida
+   ou, pior, passa batido.                                                */
+var _lpUltimaNoOrc=null;
+function lpAvisoOrc(){
+  var el=document.getElementById('lp-aviso-orc');
+  if(!el) return;
+  var L=_lpDoOrcamento();
+  var id=L?L.id:null;
+  if(!L){
+    el.innerHTML='';
+  } else {
+    var q=_lpQtdDiferentes(L);
+    el.innerHTML='<div style="background:rgba(21,101,192,.10);border:1px solid #1565c0;border-radius:5px;padding:5px 9px;font-size:10.5px;color:var(--text);line-height:1.45">'
+      +'📋 <b>Lista de preços deste cliente</b> — '+q.dif+' item(ns) com valor próprio.'
+      +' No seletor, <b>★</b> é preço da lista e <b>◦</b> é preço de tabela.'
+      +(L.obs?'<div style="color:var(--text-dim)">'+eh(L.obs)+'</div>':'')
+      +'</div>';
+  }
+  // Trocou de cliente: os seletores já abertos precisam dos preços novos.
+  if(id!==_lpUltimaNoOrc){
+    _lpUltimaNoOrc=id;
+    try{
+      (typeof SECS!=='undefined'?SECS:[]).forEach(function(sc){
+        var sel=document.getElementById('sel-'+sc);
+        if(sel) _popularSelecaoComSinaleira(sc, sel);
+      });
+    }catch(e){}
+  }
+}
+
+/* ── A tela ───────────────────────────────────────────────────────────── */
+
+function _lpPodeEditar(){
+  if(!usuarioAtual) return false;
+  if(typeof _modoLeitura!=='undefined' && _modoLeitura) return false;
+  return ['adm','gerente','diretor'].indexOf(usuarioAtual.nivel)>=0;
+}
+
+async function lpRenderAdmin(){
+  var el=document.getElementById('listas-corpo');
+  if(!el) return;
+  el.innerHTML='<div style="font-size:11px;color:var(--text-dim);padding:10px">Carregando...</div>';
+  if(!(LISTAS_PRECO||[]).length) await listasPrecoCarregar();
+  if(!(CLIENTES||[]).length){ try{ await clientesCarregarStorage(); }catch(e){} }
+  if(_lpEditando) lpRenderEditor(); else lpRenderLista();
+}
+
+function lpRenderLista(){
+  var el=document.getElementById('listas-corpo');
+  if(!el) return;
+  var pode=_lpPodeEditar();
+  var linhas=(LISTAS_PRECO||[]).slice().sort(function(a,b){
+    return String(a.cliNome||'').localeCompare(String(b.cliNome||''),'pt-BR',{sensitivity:'base'});
+  }).map(function(L){
+    var q=_lpQtdDiferentes(L);
+    return '<tr>'
+      +'<td style="padding:7px 8px"><b>'+eh(L.cliNome||'(sem cliente)')+'</b>'
+        +(L.cliDoc?'<div style="font-size:10px;color:var(--text-dim)">'+eh(L.cliDoc)+'</div>':'')
+        +(L.obs?'<div style="font-size:10px;color:var(--text-muted)">'+eh(L.obs)+'</div>':'')+'</td>'
+      +'<td style="padding:7px 8px;text-align:center;font-size:11px">'+q.dif+' de '+q.total
+        +'<div style="font-size:9.5px;color:var(--text-dim)">itens com preço próprio</div></td>'
+      +'<td style="padding:7px 8px;font-size:10.5px;color:var(--text-dim)">'+eh(L.atualizadaEm||L.criadaEm||'')
+        +(L.por?'<div>'+eh(L.por)+'</div>':'')
+        +((L.hist&&L.hist.length)?'<div style="color:#1565c0">último reajuste: '+eh(L.hist[L.hist.length-1].desc||'')+'</div>':'')+'</td>'
+      +'<td style="padding:7px 8px;text-align:right;white-space:nowrap">'
+        +'<button class="btn btn-o btn-sm" onclick="lpAbrir(\''+eh(L.id)+'\')">✏️ Abrir</button> '
+        +'<button class="btn btn-o btn-sm" onclick="lpPDF(\''+eh(L.id)+'\')">📄 PDF</button>'
+        +(pode?' <button class="btn btn-o btn-sm" onclick="lpExcluir(\''+eh(L.id)+'\')" title="Excluir a lista">🗑</button>':'')
+      +'</td></tr>';
+  }).join('');
+
+  el.innerHTML='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">'
+    +(pode?'<button class="btn btn-r btn-sm" onclick="lpCriar()">➕ Criar lista</button>':'')
+    +'<span style="font-size:11px;color:var(--text-dim)">'+(LISTAS_PRECO||[]).length+' lista(s)</span></div>'
+    +(linhas
+      ? '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:11.5px">'
+        +'<thead><tr style="background:var(--surface-3)">'
+        +'<th style="padding:6px 8px;text-align:left;font-size:9.5px;text-transform:uppercase;color:var(--text-muted)">Cliente</th>'
+        +'<th style="padding:6px 8px;text-align:center;font-size:9.5px;text-transform:uppercase;color:var(--text-muted)">Preços próprios</th>'
+        +'<th style="padding:6px 8px;text-align:left;font-size:9.5px;text-transform:uppercase;color:var(--text-muted)">Atualizada</th>'
+        +'<th></th></tr></thead><tbody>'+linhas+'</tbody></table></div>'
+      : '<div class="dash-vazio" style="padding:24px">Nenhuma lista criada. Use <b>➕ Criar lista</b> para a primeira parceria.</div>');
+}
+
+function lpCriar(){
+  if(!_lpPodeEditar()){ alert('Seu usuário não pode criar listas de preço.'); return; }
+  _lpEditando={
+    id:'LP'+Date.now(), cliNome:'', cliDoc:'', obs:'',
+    itens:_lpNovaDoCatalogo(), hist:[],
+    criadaEm:new Date().toLocaleString('pt-BR'),
+    por:(usuarioAtual&&usuarioAtual.nome)||'', novo:true
+  };
+  _lpBusca=''; _lpSecFiltro='';
+  lpRenderEditor();
+}
+
+function lpAbrir(id){
+  var L=(LISTAS_PRECO||[]).filter(function(x){ return x.id===id; })[0];
+  if(!L) return;
+  _lpEditando=JSON.parse(JSON.stringify(L));
+  _lpBusca=''; _lpSecFiltro='';
+  lpRenderEditor();
+}
+
+function lpVoltar(){ _lpEditando=null; lpRenderLista(); }
+
+async function lpExcluir(id){
+  var L=(LISTAS_PRECO||[]).filter(function(x){ return x.id===id; })[0];
+  if(!L) return;
+  if(!confirm('Excluir a lista de preços de '+(L.cliNome||'')+'?\n\nOs orçamentos já feitos não mudam — eles guardam o preço do momento do lançamento.')) return;
+  LISTAS_PRECO=(LISTAS_PRECO||[]).filter(function(x){ return x.id!==id; });
+  if(await _lpSalvarFirestore()) _toastMostrar('Lista excluída.','ok'); else alert('Não consegui gravar a exclusão.');
+  lpRenderLista();
+}
+
+function lpBuscar(v){ _lpBusca=v||''; lpRenderEditorTabela(); }
+function lpFiltroSec(v){ _lpSecFiltro=v||''; lpRenderEditorTabela(); }
+
+function _lpSecRot(sec){
+  var R={som:'Sonorização', video:'Vídeo', luz:'Iluminação', estrutura:'Estrutura',
+         servico:'Serviço', logistica:'Logística', extra:'Custos Extra'};
+  return R[sec]||sec;
+}
+
+function lpRenderEditor(){
+  var el=document.getElementById('listas-corpo');
+  var L=_lpEditando;
+  if(!el||!L) return;
+  var pode=_lpPodeEditar();
+  var opts=(CLIENTES||[]).slice().sort(function(a,b){
+    return String(a.nome||a.razao||'').localeCompare(String(b.nome||b.razao||''),'pt-BR',{sensitivity:'base'});
+  }).map(function(c){
+    var nome=c.nome||c.razao||'';
+    var doc=c.doc||c.cnpj||c.cpf||'';
+    return '<option value="'+eh(nome+'|'+doc)+'"'+((_precoNorm(nome)===_precoNorm(L.cliNome))?' selected':'')+'>'+eh(nome)+(doc?' — '+eh(doc):'')+'</option>';
+  }).join('');
+
+  el.innerHTML='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">'
+    +'<button class="btn btn-o btn-sm" onclick="lpVoltar()">← Voltar</button>'
+    +'<b style="font-size:12px">'+(L.novo?'Nova lista de preços':'Lista de '+eh(L.cliNome||''))+'</b>'
+    +'<span style="flex:1"></span>'
+    +(pode?'<button class="btn btn-r btn-sm" onclick="lpSalvar()">💾 Salvar lista</button> ':'')
+    +'<button class="btn btn-o btn-sm" onclick="lpPDFEditor()">📄 PDF</button>'
+    +'</div>'
+
+    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:7px;padding:10px 12px;margin-bottom:10px">'
+    +'<div><label>Cliente</label>'
+      +'<select id="lp-cliente" onchange="lpSetCliente(this.value)"'+(pode?'':' disabled')+' style="font-size:11.5px;padding:5px 7px">'
+      +'<option value="">— escolha um cliente cadastrado —</option>'+opts+'</select></div>'
+    +'<div><label>Observação</label><input id="lp-obs" value="'+eh(L.obs||'')+'" oninput="_lpEditando.obs=this.value"'
+      +(pode?'':' disabled')+' placeholder="ex.: parceria 2027, válida para eventos no hotel" style="font-size:11.5px;padding:5px 7px"></div>'
+    +'</div>'
+
+    +(pode?'<div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;background:rgba(21,101,192,.08);border:1px solid #1565c0;border-radius:7px;padding:9px 12px;margin-bottom:10px">'
+      +'<div><label style="font-size:9.5px">Reajuste (%)</label>'
+        +'<input id="lp-pct" type="number" step="0.01" placeholder="ex.: 8,5" style="font-size:11.5px;padding:5px 7px;width:110px"></div>'
+      +'<button class="btn btn-r btn-sm" onclick="lpAplicarReajuste()">↗ Aplicar</button>'
+      +'<span style="font-size:10.5px;color:var(--text-dim);flex:1;min-width:200px">'
+        +'Aplica a <b>toda a lista</b>. Com uma seção filtrada abaixo, aplica só nela. '
+        +'Percentual negativo desconta. O valor fica na tela até você salvar.</span>'
+      +'</div>':'')
+
+    +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">'
+    +'<input type="search" id="lp-busca" placeholder="🔍 filtrar item..." value="'+eh(_lpBusca)+'" oninput="lpBuscar(this.value)" style="flex:1;min-width:180px;padding:6px 10px;font-size:11px">'
+    +'<select onchange="lpFiltroSec(this.value)" style="font-size:11px;padding:5px 7px;width:auto;margin:0">'
+      +'<option value="">Todas as seções</option>'
+      +_lpSecsCatalogo().map(function(sc){ return '<option value="'+sc+'"'+(sc===_lpSecFiltro?' selected':'')+'>'+_lpSecRot(sc)+'</option>'; }).join('')
+      +'</select>'
+    +'<span id="lp-resumo" style="font-size:10.5px;color:var(--text-dim)"></span>'
+    +'</div>'
+    +'<div id="lp-tabela"></div>';
+
+  lpRenderEditorTabela();
+}
+
+function lpSetCliente(v){
+  var p=String(v||'').split('|');
+  _lpEditando.cliNome=p[0]||'';
+  _lpEditando.cliDoc=p[1]||'';
+}
+
+function lpRenderEditorTabela(){
+  var el=document.getElementById('lp-tabela');
+  var L=_lpEditando;
+  if(!el||!L) return;
+  var pode=_lpPodeEditar();
+  var busca=_precoNorm(_lpBusca);
+  var html='', nDif=0, nTot=0, mostrados=0;
+
+  _lpSecsCatalogo().forEach(function(sec){
+    if(_lpSecFiltro && sec!==_lpSecFiltro) return;
+    var itens=_lpCatalogoSecao(sec).filter(function(it){
+      return !busca || _precoNorm(it.n).indexOf(busca)>=0;
+    });
+    if(!itens.length) return;
+    var linhas=itens.map(function(it){
+      var k=_precoNorm(it.n);
+      var atual=_lpPrecoItem(L, sec, it.n);
+      var naLista=atual!==null;
+      var padrao=Number(it.v)||0;
+      var v=naLista?atual:padrao;
+      nTot++;
+      var dif=naLista && Math.abs(v-padrao)>0.009;
+      if(dif) nDif++;
+      mostrados++;
+      var varia=padrao>0?((v/padrao-1)*100):0;
+      return '<tr style="border-bottom:1px solid var(--border)'+(dif?';background:rgba(21,101,192,.06)':'')+'">'
+        +'<td style="padding:5px 8px">'+eh(it.n)
+          +(naLista?'':'<span title="Este item não está na lista: no orçamento entra pelo preço de tabela" style="color:#ef6c00;font-weight:800"> ◦ fora da lista</span>')+'</td>'
+        +'<td style="padding:5px 8px;text-align:right;color:var(--text-dim);white-space:nowrap">'+_precoFmt(padrao)+'</td>'
+        +'<td style="padding:5px 8px;text-align:right;white-space:nowrap">'
+          +'<input type="number" step="0.01" value="'+v+'" '+(pode?'':'disabled ')
+          +'onchange="lpSetValor(\''+sec+'\',\''+k+'\',this.value)" '
+          +'style="width:108px;text-align:right;font-size:11.5px;padding:4px 6px;margin:0'+(dif?';border-color:#1565c0;font-weight:800':'')+'"></td>'
+        +'<td style="padding:5px 8px;text-align:right;font-size:10.5px;white-space:nowrap;color:'
+          +(Math.abs(varia)<0.05?'var(--text-dim)':(varia<0?'#2e7d32':'#ef6c00'))+'">'
+          +(naLista&&padrao>0&&Math.abs(varia)>=0.05?((varia>0?'+':'')+varia.toFixed(1)+'%'):'—')+'</td>'
+        +'<td style="padding:5px 8px;text-align:center">'
+          +(pode?'<button class="btn btn-o btn-sm" title="Voltar ao preço de tabela" onclick="lpSetValor(\''+sec+'\',\''+k+'\','+padrao+',1)">↺</button>':'')+'</td>'
+        +'</tr>';
+    }).join('');
+    html+='<div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:var(--text-muted);margin:12px 0 4px">'+_lpSecRot(sec)+'</div>'
+      +'<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:11.5px">'
+      +'<thead><tr style="background:var(--surface-3)">'
+      +'<th style="padding:5px 8px;text-align:left;font-size:9.5px;text-transform:uppercase;color:var(--text-muted)">Item</th>'
+      +'<th style="padding:5px 8px;text-align:right;font-size:9.5px;text-transform:uppercase;color:var(--text-muted)">Tabela</th>'
+      +'<th style="padding:5px 8px;text-align:right;font-size:9.5px;text-transform:uppercase;color:var(--text-muted)">Este cliente</th>'
+      +'<th style="padding:5px 8px;text-align:right;font-size:9.5px;text-transform:uppercase;color:var(--text-muted)">Dif.</th>'
+      +'<th></th></tr></thead><tbody>'+linhas+'</tbody></table></div>';
+  });
+
+  el.innerHTML = html || '<div class="dash-vazio" style="padding:20px">Nenhum item com esse filtro.</div>';
+  var res=document.getElementById('lp-resumo');
+  if(res) res.textContent=mostrados+' item(ns) na tela · '+nDif+' com preço diferente da tabela';
+}
+
+function lpSetValor(sec, chave, valor, redesenhar){
+  if(!_lpEditando) return;
+  if(!_lpEditando.itens[sec]) _lpEditando.itens[sec]={};
+  _lpEditando.itens[sec][chave]=Math.round((Number(valor)||0)*100)/100;
+  if(redesenhar) lpRenderEditorTabela();
+}
+
+function lpAplicarReajuste(){
+  var L=_lpEditando;
+  if(!L) return;
+  var el=document.getElementById('lp-pct');
+  var pct=parseFloat(String((el&&el.value)||'').replace(',','.'));
+  if(!pct && pct!==0){ alert('Digite o percentual do reajuste.'); return; }
+  if(!pct){ alert('Um reajuste de 0% não muda nada.'); return; }
+  var alvo=_lpSecFiltro?[_lpSecFiltro]:_lpSecsCatalogo();
+  var rotAlvo=_lpSecFiltro?('a seção '+_lpSecRot(_lpSecFiltro)):'TODA a lista';
+  var n=0;
+  alvo.forEach(function(sec){
+    var m=L.itens[sec]||{};
+    Object.keys(m).forEach(function(k){ n++; });
+  });
+  if(!confirm('Aplicar '+(pct>0?'+':'')+pct+'% a '+rotAlvo+'?\n\n'+n+' item(ns) serão recalculados. Nada é gravado até você clicar em Salvar.')) return;
+  alvo.forEach(function(sec){
+    var m=L.itens[sec]||{};
+    Object.keys(m).forEach(function(k){
+      m[k]=Math.round(((Number(m[k])||0)*(1+pct/100))*100)/100;
+    });
+  });
+  L._reajustePendente={pct:pct, alvo:_lpSecFiltro||'', n:n};
+  if(el) el.value='';
+  lpRenderEditorTabela();
+  _toastMostrar('Reajuste de '+(pct>0?'+':'')+pct+'% aplicado em '+n+' item(ns). Confira e salve.','',7000);
+}
+
+async function lpSalvar(){
+  var L=_lpEditando;
+  if(!L) return;
+  if(!_lpPodeEditar()){ alert('Seu usuário não pode salvar listas de preço.'); return; }
+  if(!String(L.cliNome||'').trim()){ alert('Escolha o cliente da lista.'); return; }
+  // Um cliente, uma lista: duas listas para o mesmo CNPJ fariam o orçamento
+  // escolher uma delas em silêncio.
+  var outra=(LISTAS_PRECO||[]).filter(function(x){
+    if(x.id===L.id) return false;
+    if(_lpSoDigitos(x.cliDoc) && _lpSoDigitos(x.cliDoc)===_lpSoDigitos(L.cliDoc)) return true;
+    return _precoNorm(x.cliNome)===_precoNorm(L.cliNome);
+  })[0];
+  if(outra){ alert('Já existe uma lista para '+(outra.cliNome||'')+'.\n\nAbra a lista existente em vez de criar outra: com duas, o orçamento escolheria uma delas sem avisar.'); return; }
+
+  if(L._reajustePendente){
+    L.hist=(L.hist||[]).concat([{
+      em:new Date().toLocaleString('pt-BR'),
+      por:(usuarioAtual&&usuarioAtual.nome)||'',
+      pct:L._reajustePendente.pct,
+      desc:(L._reajustePendente.pct>0?'+':'')+L._reajustePendente.pct+'% em '
+           +(L._reajustePendente.alvo?_lpSecRot(L._reajustePendente.alvo):'toda a lista')
+           +' ('+new Date().toLocaleDateString('pt-BR')+')'
+    }]);
+  }
+  delete L._reajustePendente;
+  delete L.novo;
+  L.atualizadaEm=new Date().toLocaleString('pt-BR');
+  L.por=(usuarioAtual&&usuarioAtual.nome)||'';
+
+  var i=(LISTAS_PRECO||[]).findIndex(function(x){ return x.id===L.id; });
+  if(i>=0) LISTAS_PRECO[i]=JSON.parse(JSON.stringify(L));
+  else LISTAS_PRECO.push(JSON.parse(JSON.stringify(L)));
+
+  if(await _lpSalvarFirestore()){
+    _toastMostrar('✅ Lista de '+(L.cliNome||'')+' salva.','ok',6000);
+    _lpEditando=null;
+    lpRenderLista();
+  } else {
+    alert('Não consegui gravar a lista. Tente de novo.');
+  }
+}
+
+/* ── PDF da lista ─────────────────────────────────────────────────────── */
+
+function lpPDF(id){
+  var L=(LISTAS_PRECO||[]).filter(function(x){ return x.id===id; })[0];
+  if(L) _lpGerarPDF(L);
+}
+function lpPDFEditor(){ if(_lpEditando) _lpGerarPDF(_lpEditando); }
+
+function _lpGerarPDF(L){
+  var secs=_lpSecsCatalogo();
+  var corpo='', n=0;
+  secs.forEach(function(sec){
+    var itens=_lpCatalogoSecao(sec).filter(function(it){ return _lpPrecoItem(L,sec,it.n)!==null; });
+    if(!itens.length) return;
+    corpo+='<tr><td colspan="2" class="sec">'+eh(_lpSecRot(sec))+'</td></tr>';
+    itens.forEach(function(it){
+      n++;
+      corpo+='<tr><td>'+eh(it.n)+'</td><td class="v">'+_precoFmt(_lpPrecoItem(L,sec,it.n))+'</td></tr>';
+    });
+  });
+  if(!n){ alert('Esta lista está vazia.'); return; }
+
+  var hoje=new Date().toLocaleDateString('pt-BR');
+  var html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lista de Preços</title>'
+    +'<style>'
+    +'*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#222}'
+    +'#pw{width:190mm;padding:12mm 10mm;margin:0 auto}'
+    +'h1{font-size:17px;margin:0 0 2px;color:#c62828}'
+    +'.sub{font-size:11px;color:#555;margin:0 0 2px}'
+    +'.cli{font-size:13px;font-weight:bold;margin:10px 0 2px}'
+    +'.obs{font-size:10.5px;color:#555;margin-bottom:8px}'
+    +'table{width:100%;border-collapse:collapse;font-size:10.5px}'
+    +'td{padding:3.5px 6px;border-bottom:1px solid #e6e6e6}'
+    +'td.v{text-align:right;white-space:nowrap;font-weight:bold;width:34mm}'
+    +'td.sec{background:#f0f0f0;font-weight:bold;font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:#c62828;padding:5px 6px;border-bottom:1px solid #ccc}'
+    +'tr{page-break-inside:avoid}'
+    +'.rod{margin-top:12px;font-size:9px;color:#777;line-height:1.5;border-top:1px solid #ddd;padding-top:6px}'
+    +'</style></head><body><div id="pw">'
+    +'<h1>CRAZY SOM AUDIOVISUAIS</h1>'
+    +'<p class="sub">Lista de preços — valores por diária, em reais</p>'
+    +'<div class="cli">'+eh(L.cliNome||'')+(L.cliDoc?' · '+eh(L.cliDoc):'')+'</div>'
+    +(L.obs?'<div class="obs">'+eh(L.obs)+'</div>':'')
+    +'<table>'+corpo+'</table>'
+    +'<div class="rod">Emitida em '+hoje+((L.hist&&L.hist.length)?' · último reajuste: '+eh(L.hist[L.hist.length-1].desc||''):'')+'.<br>'
+    +'Valores exclusivos deste cliente. Itens não listados seguem a tabela vigente da Crazy Som.</div>'
+    +'</div>'
+    +'<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"><\/script>'
+    +'<script>window.onload=function(){'
+    +'var opt={margin:0,filename:'+JSON.stringify(_lpNomeArquivo(L))+',image:{type:"jpeg",quality:.96},'
+    +'html2canvas:{scale:2,useCORS:true},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},'
+    +'pagebreak:{mode:["css","legacy"]}};'
+    +'html2pdf().set(opt).from(document.getElementById("pw")).save().then(function(){setTimeout(function(){window.close();},800);});'
+    +'};<\/script></body></html>';
+
+  var w=window.open('','_blank');
+  if(!w){ alert('O navegador bloqueou a janela do PDF. Libere os pop-ups para este site.'); return; }
+  w.document.write(html);
+  w.document.close();
+}
+
+function _lpNomeArquivo(L){
+  var n=String(L.cliNome||'cliente').replace(/[^\w\sà-ú-]/gi,'').trim().replace(/\s+/g,'_');
+  return 'CrazySom_Precos_'+n+'_'+new Date().toISOString().split('T')[0]+'.pdf';
+}
+
 var PRECOS_PADRAO=null;          // cópia intocada do que vem de fábrica
 var PRECOS_AJUSTES={};           // {sec:{nomeNormalizado:valor}} publicado
 
@@ -9048,6 +9558,7 @@ async function _entrarNoSistema(email, perfil, opts){
   impostoCarregar();
   eqCarregar();
   precosCarregar();
+  listasPrecoCarregar();
   // A caixa da comissão só existe para quem tem percentual cadastrado.
   try{ renderComissaoExterna(); }catch(e){}
   cargosCarregar();
@@ -10476,12 +10987,19 @@ function _itensDisponiveisSecao(s){
 function _popularSelecaoComSinaleira(s,sel){
   if(!sel||(!PRECOS[s]&&!ehCatExtra(s))) return;
   var valorAtual=sel.value;
+  // Cliente com lista própria: o valor que entra no orçamento é o dela. O
+  // item que a lista não tem entra pelo preço de tabela, marcado com ◦ —
+  // é o que está fora do acordo, e precisa dar na vista na hora.
+  var LP=_lpDoOrcamento();
   sel.innerHTML='<option value="">— Selecione da tabela —</option>';
   _itensDisponiveisSecao(s).forEach(function(it){
-    var vAj=precoComMarkup(it.v, s);
+    var daLista = LP ? _lpPrecoItem(LP, s, it.n) : null;
+    var vBase = (daLista===null) ? it.v : daLista;
+    var vAj=precoComMarkup(vBase, s);
     var o=document.createElement('option');
     o.value=JSON.stringify({n:it.n,v:vAj});
     var rotulo=it.n+(vAj?' – R$ '+fmtN(vAj):'');
+    if(LP) rotulo=(daLista===null?'◦ ':'★ ')+rotulo;
     if(_estoqueAtivo() && typeof _produtoPorNomeItem==='function'){
       var p=_produtoPorNomeItem(it.n);
       if(p){
@@ -12913,6 +13431,9 @@ function setForm(f){
     }
   });
   sv('orc-disp',f['f-num']||'—');
+  // Orçamento aberto do banco: o aviso e os seletores precisam saber se esse
+  // cliente tem lista própria.
+  try{ lpAvisoOrc(); }catch(e){}
 }
 function salvar(){var blob=new Blob([JSON.stringify({form:getForm(),state:state,catExtras:catExtras,aprovStatus:aprovStatus,aprovHist:aprovHist,reprovMotivo:reprovMotivo,reprovDetalhe:reprovDetalhe,reprovPor:reprovPor,reprovEm:reprovEm,comercialStatus:comercialStatus,comercialHist:comercialHist,snapshotAnterior:snapshotAnterior,snapshotAprovado:snapshotAprovado,finParcelas:finParcelas,finObs:finObs},null,2)],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=(gv('f-num')||'orc')+' - '+(gv('f-cliente')||'cliente')+'.json';a.click();URL.revokeObjectURL(a.href);}
 function carregar(input){
@@ -13638,6 +14159,7 @@ async function atualizarDadosAgora(){
   await passo('painéis de LED', function(){ return painelLedCarregar(); });
   await passo('estoque de equipamento', function(){ return eqCarregar(); });
   await passo('tabela de preços', function(){ return precosCarregar(); });
+  await passo('listas de preço por cliente', function(){ return listasPrecoCarregar(); });
   await passo('cargos', function(){ return cargosCarregar(); });
   await passo('tarefas', function(){ return tarefasCarregarStorage().then(function(){ if(typeof atualizarBadgeTarefas==='function') atualizarBadgeTarefas(); }); });
   await passo('metas', function(){ return typeof metasCarregar==='function'?metasCarregar():null; });
@@ -36664,7 +37186,7 @@ function dashTemAcesso(dashId){
 
 function admAba(aba){
   document.querySelectorAll('#adm-ov .rel-tab').forEach(function(t,i){
-    var abas=['usuarios','cargos','permissoes','dashboards','tiposevento','tipostarefa','categoriasproduto','gruposproduto','subgruposproduto','enderecosproduto','painelled','estoqueeq','precos','anexos','googleagenda','contrato','faturamento','imposto'];
+    var abas=['usuarios','cargos','permissoes','dashboards','tiposevento','tipostarefa','categoriasproduto','gruposproduto','subgruposproduto','enderecosproduto','painelled','estoqueeq','precos','listas','anexos','googleagenda','contrato','faturamento','imposto'];
     t.classList.toggle('active',abas[i]===aba);
   });
   document.querySelectorAll('#adm-ov .rel-pane').forEach(function(p){p.classList.remove('active');});
@@ -36683,6 +37205,7 @@ function admAba(aba){
   if(aba==='estoqueeq') eqAdminRenderizar();
   if(aba==='contrato') contratoRepRenderAdmin();
   if(aba==='precos'){ _precoRascunho={}; _precoRestaurarPendente=false; precosRenderAdmin(); }
+  if(aba==='listas'){ _lpEditando=null; _lpBusca=''; _lpSecFiltro=''; lpRenderAdmin(); }
   if(aba==='anexos') anxDiagRenderAdmin();
   if(aba==='googleagenda') googleAgendaRenderAdmin();
   if(aba==='faturamento') fatAdminRender();
