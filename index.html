@@ -1865,6 +1865,9 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
         A lista nasce com o <b>catálogo inteiro</b> e os valores de hoje — edite só o que for diferente.<br>
         Quando você elaborar um orçamento para esse cliente, o sistema puxa os valores da lista dele:
         no seletor de itens, <b>★</b> marca o preço que veio da lista e <b>◦</b> o que está fora dela e entrou pela tabela normal.<br>
+        A <b>caixa à esquerda</b> de cada linha diz se o item faz parte da tabela daquele cliente. Desmarque o que não entra no acordo:
+        ele some do PDF e, no orçamento, volta a valer o preço padrão. Para uma lista curta, use <b>☐ Desmarcar</b> e marque só os itens combinados —
+        os botões respeitam o filtro de seção e a busca.<br>
         O <b>reajuste anual</b> é um percentual aplicado de uma vez a toda a lista (ou só à seção filtrada), e cada reajuste fica registrado.
         <b>Orçamentos já salvos não mudam</b> — cada um guarda o preço do momento em que foi lançado.
       </p>
@@ -8468,16 +8471,17 @@ function _lpNovaDoCatalogo(){
 // Quantos itens dessa lista estão diferentes do preço de tabela — é o número
 // que diz, de relance, o tamanho do acordo.
 function _lpQtdDiferentes(L){
-  var n=0, tot=0;
+  var n=0, naLista=0, catalogo=0;
   _lpSecsCatalogo().forEach(function(sec){
     _lpCatalogoSecao(sec).forEach(function(it){
+      catalogo++;
       var v=_lpPrecoItem(L, sec, it.n);
-      if(v===null) return;
-      tot++;
+      if(v===null) return;              // item desmarcado: não faz parte da tabela do cliente
+      naLista++;
       if(Math.abs(v-(Number(it.v)||0))>0.009) n++;
     });
   });
-  return {dif:n, total:tot};
+  return {dif:n, total:naLista, naLista:naLista, catalogo:catalogo};
 }
 
 /* O orçamento precisa dizer, sem o usuário procurar, que está usando uma
@@ -8494,7 +8498,7 @@ function lpAvisoOrc(){
   } else {
     var q=_lpQtdDiferentes(L);
     el.innerHTML='<div style="background:rgba(21,101,192,.10);border:1px solid #1565c0;border-radius:5px;padding:5px 9px;font-size:10.5px;color:var(--text);line-height:1.45">'
-      +'📋 <b>Lista de preços deste cliente</b> — '+q.dif+' item(ns) com valor próprio.'
+      +'📋 <b>Lista de preços deste cliente</b> — '+q.naLista+' item(ns) na tabela dele, '+q.dif+' com valor próprio.'
       +' No seletor, <b>★</b> é preço da lista e <b>◦</b> é preço de tabela.'
       +(L.obs?'<div style="color:var(--text-dim)">'+eh(L.obs)+'</div>':'')
       +'</div>';
@@ -8540,8 +8544,8 @@ function lpRenderLista(){
       +'<td style="padding:7px 8px"><b>'+eh(L.cliNome||'(sem cliente)')+'</b>'
         +(L.cliDoc?'<div style="font-size:10px;color:var(--text-dim)">'+eh(L.cliDoc)+'</div>':'')
         +(L.obs?'<div style="font-size:10px;color:var(--text-muted)">'+eh(L.obs)+'</div>':'')+'</td>'
-      +'<td style="padding:7px 8px;text-align:center;font-size:11px">'+q.dif+' de '+q.total
-        +'<div style="font-size:9.5px;color:var(--text-dim)">itens com preço próprio</div></td>'
+      +'<td style="padding:7px 8px;text-align:center;font-size:11px"><b>'+q.naLista+'</b> item(ns)'
+        +'<div style="font-size:9.5px;color:var(--text-dim)">'+q.dif+' com preço próprio · de '+q.catalogo+' do catálogo</div></td>'
       +'<td style="padding:7px 8px;font-size:10.5px;color:var(--text-dim)">'+eh(L.atualizadaEm||L.criadaEm||'')
         +(L.por?'<div>'+eh(L.por)+'</div>':'')
         +((L.hist&&L.hist.length)?'<div style="color:#1565c0">último reajuste: '+eh(L.hist[L.hist.length-1].desc||'')+'</div>':'')+'</td>'
@@ -8649,6 +8653,8 @@ function lpRenderEditor(){
       +'<option value="">Todas as seções</option>'
       +_lpSecsCatalogo().map(function(sc){ return '<option value="'+sc+'"'+(sc===_lpSecFiltro?' selected':'')+'>'+_lpSecRot(sc)+'</option>'; }).join('')
       +'</select>'
+    +(pode?'<button class="btn btn-o btn-sm" onclick="lpMarcarTodos(true)" title="Marca tudo o que está na tela (respeita o filtro e a busca)">☑ Marcar</button>'
+         +'<button class="btn btn-o btn-sm" onclick="lpMarcarTodos(false)" title="Desmarca tudo o que está na tela — depois marque só os itens combinados">☐ Desmarcar</button>':'')
     +'<span id="lp-resumo" style="font-size:10.5px;color:var(--text-dim)"></span>'
     +'</div>'
     +'<div id="lp-tabela"></div>';
@@ -8668,7 +8674,7 @@ function lpRenderEditorTabela(){
   if(!el||!L) return;
   var pode=_lpPodeEditar();
   var busca=_precoNorm(_lpBusca);
-  var html='', nDif=0, nTot=0, mostrados=0;
+  var html='', nDif=0, nTot=0, nNa=0, mostrados=0;
 
   _lpSecsCatalogo().forEach(function(sec){
     if(_lpSecFiltro && sec!==_lpSecFiltro) return;
@@ -8682,29 +8688,36 @@ function lpRenderEditorTabela(){
       var naLista=atual!==null;
       var padrao=Number(it.v)||0;
       var v=naLista?atual:padrao;
+      if(naLista) nNa++;
       nTot++;
       var dif=naLista && Math.abs(v-padrao)>0.009;
       if(dif) nDif++;
       mostrados++;
       var varia=padrao>0?((v/padrao-1)*100):0;
-      return '<tr style="border-bottom:1px solid var(--border)'+(dif?';background:rgba(21,101,192,.06)':'')+'">'
+      return '<tr style="border-bottom:1px solid var(--border)'
+          +(dif?';background:rgba(21,101,192,.06)':'')+(naLista?'':';opacity:.5')+'">'
+        +'<td style="padding:5px 4px 5px 8px;width:26px">'
+          +'<input type="checkbox" '+(naLista?'checked ':'')+(pode?'':'disabled ')
+          +'onchange="lpToggleItem(\''+sec+'\',\''+k+'\',this.checked,'+padrao+')" '
+          +'title="Marcado: faz parte da tabela deste cliente" style="width:auto;margin:0;cursor:pointer"></td>'
         +'<td style="padding:5px 8px">'+eh(it.n)
-          +(naLista?'':'<span title="Este item não está na lista: no orçamento entra pelo preço de tabela" style="color:#ef6c00;font-weight:800"> ◦ fora da lista</span>')+'</td>'
+          +(naLista?'':'<span title="Fora da tabela deste cliente: no orçamento entra pelo preço padrão (◦) e não sai no PDF" style="color:#ef6c00;font-weight:800"> ◦</span>')+'</td>'
         +'<td style="padding:5px 8px;text-align:right;color:var(--text-dim);white-space:nowrap">'+_precoFmt(padrao)+'</td>'
         +'<td style="padding:5px 8px;text-align:right;white-space:nowrap">'
-          +'<input type="number" step="0.01" value="'+v+'" '+(pode?'':'disabled ')
+          +'<input type="number" step="0.01" value="'+v+'" '+((pode&&naLista)?'':'disabled ')
           +'onchange="lpSetValor(\''+sec+'\',\''+k+'\',this.value)" '
           +'style="width:108px;text-align:right;font-size:11.5px;padding:4px 6px;margin:0'+(dif?';border-color:#1565c0;font-weight:800':'')+'"></td>'
         +'<td style="padding:5px 8px;text-align:right;font-size:10.5px;white-space:nowrap;color:'
           +(Math.abs(varia)<0.05?'var(--text-dim)':(varia<0?'#2e7d32':'#ef6c00'))+'">'
           +(naLista&&padrao>0&&Math.abs(varia)>=0.05?((varia>0?'+':'')+varia.toFixed(1)+'%'):'—')+'</td>'
         +'<td style="padding:5px 8px;text-align:center">'
-          +(pode?'<button class="btn btn-o btn-sm" title="Voltar ao preço de tabela" onclick="lpSetValor(\''+sec+'\',\''+k+'\','+padrao+',1)">↺</button>':'')+'</td>'
+          +((pode&&naLista)?'<button class="btn btn-o btn-sm" title="Voltar ao preço de tabela" onclick="lpSetValor(\''+sec+'\',\''+k+'\','+padrao+',1)">↺</button>':'')+'</td>'
         +'</tr>';
     }).join('');
     html+='<div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:var(--text-muted);margin:12px 0 4px">'+_lpSecRot(sec)+'</div>'
       +'<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:11.5px">'
       +'<thead><tr style="background:var(--surface-3)">'
+      +'<th style="padding:5px 4px 5px 8px;width:26px" title="Marcado: o item faz parte da tabela deste cliente">✓</th>'
       +'<th style="padding:5px 8px;text-align:left;font-size:9.5px;text-transform:uppercase;color:var(--text-muted)">Item</th>'
       +'<th style="padding:5px 8px;text-align:right;font-size:9.5px;text-transform:uppercase;color:var(--text-muted)">Tabela</th>'
       +'<th style="padding:5px 8px;text-align:right;font-size:9.5px;text-transform:uppercase;color:var(--text-muted)">Este cliente</th>'
@@ -8714,7 +8727,43 @@ function lpRenderEditorTabela(){
 
   el.innerHTML = html || '<div class="dash-vazio" style="padding:20px">Nenhum item com esse filtro.</div>';
   var res=document.getElementById('lp-resumo');
-  if(res) res.textContent=mostrados+' item(ns) na tela · '+nDif+' com preço diferente da tabela';
+  if(res) res.innerHTML=mostrados+' na tela · <b>'+nNa+' na tabela do cliente</b> · '+nDif+' com preço próprio';
+}
+
+/* A caixa de cada linha diz se o item FAZ PARTE da tabela daquele cliente.
+   Desmarcado, ele sai da lista: no orçamento entra pelo preço de tabela
+   (marcado com ◦) e não aparece no PDF. Marcar de volta devolve o preço de
+   tabela, que é o ponto de partida para negociar.                        */
+function lpToggleItem(sec, chave, ligado, padrao){
+  if(!_lpEditando) return;
+  if(!_lpEditando.itens[sec]) _lpEditando.itens[sec]={};
+  if(ligado) _lpEditando.itens[sec][chave]=Math.round((Number(padrao)||0)*100)/100;
+  else delete _lpEditando.itens[sec][chave];
+  lpRenderEditorTabela();
+}
+
+/* Marcar ou desmarcar tudo o que está na tela — com filtro de seção ou de
+   busca, age só sobre o que está filtrado. É o que torna viável a lista
+   curta: desmarca tudo e marca os dez itens combinados.                  */
+function lpMarcarTodos(ligado){
+  var L=_lpEditando;
+  if(!L) return;
+  var busca=_precoNorm(_lpBusca), n=0;
+  _lpSecsCatalogo().forEach(function(sec){
+    if(_lpSecFiltro && sec!==_lpSecFiltro) return;
+    if(!L.itens[sec]) L.itens[sec]={};
+    _lpCatalogoSecao(sec).forEach(function(it){
+      if(busca && _precoNorm(it.n).indexOf(busca)<0) return;
+      var k=_precoNorm(it.n);
+      if(ligado){
+        // Marcar de volta não apaga um preço já negociado antes.
+        if(L.itens[sec][k]===undefined) L.itens[sec][k]=Number(it.v)||0;
+      } else delete L.itens[sec][k];
+      n++;
+    });
+  });
+  lpRenderEditorTabela();
+  _toastMostrar((ligado?'Marcados ':'Desmarcados ')+n+' item(ns) na tela.','',4000);
 }
 
 function lpSetValor(sec, chave, valor, redesenhar){
