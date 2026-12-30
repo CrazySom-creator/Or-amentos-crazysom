@@ -3098,6 +3098,71 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
   </div>
 </div>
 
+<style>
+/* O relatório da VT é preenchido no local, em pé, com uma mão: alvos
+   grandes, uma coluna no celular, duas só quando a tela permite. */
+.vt-rel-box{max-width:min(98vw,980px);width:min(98vw,980px);display:flex;flex-direction:column;max-height:94vh;padding:12px}
+.vt-rel-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}
+.vt-rel-barra{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.vt-rel-progresso{flex:1;height:7px;border-radius:4px;background:var(--surface-2);overflow:hidden}
+.vt-rel-progresso>div{height:100%;background:#F9A825;width:0;transition:width .2s}
+.vt-rel-corpo{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-right:2px}
+.vt-rel-rodape{display:flex;gap:7px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:9px;margin-top:9px}
+.vt-sec{border:1px solid var(--border);border-radius:7px;margin-bottom:7px;overflow:hidden}
+.vt-sec-cab{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 12px;background:var(--surface-2);cursor:pointer;font-size:12px;font-weight:800;color:var(--text);user-select:none}
+.vt-sec-cab:active{background:var(--surface-3)}
+.vt-sec-cont{display:none;padding:11px 12px;background:var(--surface)}
+.vt-sec.aberta .vt-sec-cont{display:block}
+.vt-sec.aberta .vt-sec-cab{border-bottom:1px solid var(--border)}
+.vt-grid{display:grid;grid-template-columns:1fr;gap:11px}
+@media(min-width:720px){.vt-grid{grid-template-columns:1fr 1fr}.vt-campo.largo{grid-column:1/-1}}
+.vt-campo label{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--text-dim);font-weight:700;margin-bottom:5px}
+.vt-campo input,.vt-campo textarea{width:100%;padding:11px 10px;border:1px solid var(--border);border-radius:5px;font-size:15px;background:var(--input-bg);color:var(--text)}
+.vt-campo textarea{min-height:76px;resize:vertical;font-size:14px}
+.vt-ops{display:flex;flex-wrap:wrap;gap:6px}
+.vt-op{padding:10px 13px;border:1px solid var(--border);border-radius:18px;background:var(--surface-2);color:var(--text-dim);font-size:12.5px;font-weight:700;cursor:pointer;user-select:none;min-height:40px;display:flex;align-items:center}
+.vt-op.on{background:#F9A82522;border-color:#F9A825;color:#F9A825}
+.vt-fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin-top:9px}
+.vt-foto{position:relative;border:1px solid var(--border);border-radius:6px;overflow:hidden;background:var(--surface-2)}
+.vt-foto img{width:100%;height:84px;object-fit:cover;display:block;cursor:pointer}
+.vt-foto .cap{font-size:9px;color:var(--text-dim);padding:3px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vt-foto.fora{opacity:.45}
+.vt-foto .acoes{display:flex;gap:3px;padding:0 4px 4px}
+.vt-foto .acoes button{flex:1;font-size:9px;padding:3px 0;border:1px solid var(--border);border-radius:3px;background:var(--surface);color:var(--text-dim);cursor:pointer}
+</style>
+<div class="ov" id="vt-rel-ov">
+  <div class="modal-box vt-rel-box">
+    <div class="vt-rel-topo">
+      <div style="flex:1;min-width:0">
+        <h2 style="margin:0;font-size:14px" id="vt-rel-titulo">🔎 Relatório da Visita Técnica</h2>
+        <div class="sub" id="vt-rel-sub" style="margin:2px 0 0;font-size:10.5px"></div>
+      </div>
+      <button class="btn btn-o btn-sm" onclick="vtRelFechar()">✕</button>
+    </div>
+    <div class="vt-rel-barra">
+      <div class="vt-rel-progresso"><div id="vt-rel-progresso-fill"></div></div>
+      <div id="vt-rel-progresso-txt" style="font-size:10.5px;color:var(--text-dim);white-space:nowrap"></div>
+    </div>
+    <div class="vt-rel-corpo" id="vt-rel-corpo"></div>
+    <div class="vt-rel-rodape">
+      <div id="vt-rel-status" style="font-size:10.5px;color:var(--text-dim);flex:1;min-width:0"></div>
+      <button class="btn btn-o btn-sm" onclick="vtRelImprimir()">🖨️ PDF</button>
+      <button class="btn btn-o btn-sm" onclick="vtRelSalvar()">💾 Salvar</button>
+      <button class="btn btn-r btn-sm" id="vt-rel-concluir" onclick="vtRelConcluir()">✅ Concluir</button>
+    </div>
+  </div>
+</div>
+
+<div class="ov" id="vt-foto-ov">
+  <div class="modal-box" style="max-width:min(96vw,900px);background:#000;border-color:#333">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+      <div id="vt-foto-tit" style="font-size:12px;color:#ddd;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis"></div>
+      <button class="btn btn-o btn-sm" onclick="vtFotoFechar()">✕</button>
+    </div>
+    <div id="vt-foto-palco" style="text-align:center;min-height:200px"></div>
+  </div>
+</div>
+
 <div class="ov" id="vt-sol-ov">
   <div class="modal-box" style="max-width:620px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
@@ -9202,6 +9267,18 @@ function vtPorId(orcId, vtId){
    Mesmo molde de 'contrato-status' e 'liberar-montagem': Gerência, Diretoria
    e Administrador sempre podem, e qualquer outro cargo só com a caixa
    marcada em Admin › Permissões por Cargo.                                */
+function _vtPodeRelatorio(){
+  if(!usuarioAtual) return false;
+  if(typeof _modoLeitura!=='undefined' && _modoLeitura) return false;
+  if(['adm','gerente','diretor'].indexOf(usuarioAtual.nivel)>=0) return true;
+  // O técnico que faz a visita precisa poder preencher sem ninguém liberar
+  // nada: é o trabalho dele. Quem solicita também preenche.
+  if(usuarioAtual.nivel==='tecnico') return true;
+  var cargo=usuarioAtual.cargo||usuarioAtual.nivel;
+  if(cargo && _permissoes[cargo] && _permissoes[cargo]['vt-relatorio']===true) return true;
+  return _vtPodeSolicitar();
+}
+
 function _vtPodeSolicitar(){
   if(!usuarioAtual) return false;
   if(typeof _modoLeitura!=='undefined' && _modoLeitura) return false;
@@ -9275,6 +9352,7 @@ function _vtRenderPainel(orcId){
   var html='';
   if(ativa){
     var si=_vtSI(ativa.status);
+    var prog=vtRelProgresso(ativa);
     html+='<div style="border:1px solid '+si.cor+';border-left:4px solid '+si.cor+';border-radius:6px;padding:9px 11px;background:'+si.cor+'11">'
       +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
       +vtSelo(ativa)
@@ -9284,10 +9362,21 @@ function _vtRenderPainel(orcId){
       +(ativa.endereco?'<div style="font-size:11px;color:var(--text-dim);margin-top:4px">📍 '+eh(ativa.endereco)+'</div>':'')
       +(ativa.contato?'<div style="font-size:11px;color:var(--text-dim)">👤 '+eh(ativa.contato)+(ativa.contatoTel?' · '+eh(ativa.contatoTel):'')+'</div>':'')
       +(ativa.obsSolicitacao?'<div style="font-size:11px;color:var(--text);margin-top:5px;white-space:pre-wrap">'+eh(ativa.obsSolicitacao)+'</div>':'')
+      +(ativa.relatorio
+        ? '<div style="margin-top:7px">'
+          +'<div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-dim);font-weight:700;margin-bottom:3px">'
+          +'<span>'+(prog.concluido?'✅ Relatório concluído':'📝 Relatório em andamento')+'</span>'
+          +'<span>'+prog.ok+'/'+prog.total+' campos · '+prog.fotos+' foto(s)</span></div>'
+          +'<div style="height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden">'
+          +'<div style="height:100%;width:'+prog.pct+'%;background:'+(prog.concluido?'#2e7d32':'#F9A825')+'"></div></div>'
+          +(prog.concluido?'<div style="font-size:10px;color:var(--text-dim);margin-top:3px">por '+eh(ativa.relatorio.concluidoPor||'')+' em '+eh(ativa.relatorio.concluidoEm||'')+'</div>':'')
+          +'</div>'
+        : '<div style="font-size:10.5px;color:#ef6c00;margin-top:6px">📝 Relatório ainda não preenchido</div>')
       +(ativa.gaErro?'<div style="font-size:10.5px;color:#ef6c00;margin-top:5px">⚠️ Não foi para o Google Agenda: '+eh(ativa.gaErro)
           +' <button class="btn btn-o btn-sm" style="padding:2px 8px;font-size:10px;margin-left:5px" onclick="vtEnviarAgendaManual(\''+eh(ativa.id)+'\')">🗓️ Tentar de novo</button></div>':'')
       +(ativa.googleAgenda&&ativa.googleAgenda.vtEventId?'<div style="font-size:10.5px;color:var(--text-dim);margin-top:4px">🗓️ na agenda da empresa</div>':'')
       +'<div style="display:flex;gap:7px;margin-top:9px;flex-wrap:wrap">'
+      +(_vtPodeRelatorio()?'<button class="btn btn-r btn-sm" onclick="vtRelAbrir(\''+eh(ativa.id)+'\')">'+(ativa.relatorio?(prog.concluido?'📄 Ver relatório':'📝 Continuar relatório'):'📝 Preencher relatório')+'</button>':'')
       +(pode?'<button class="btn btn-o btn-sm" onclick="vtSolAbrir(\''+eh(ativa.id)+'\')">✏️ Reagendar</button>':'')
       +(pode?'<button class="btn btn-o btn-sm" onclick="vtCancelar(\''+eh(ativa.id)+'\')">🚫 Cancelar VT</button>':'')
       +(pode?'<button class="btn btn-o btn-sm" onclick="vtSolAbrir(\'\')">➕ Nova VT</button>':'')
@@ -9311,6 +9400,7 @@ function _vtRenderPainel(orcId){
         return '<div style="font-size:10.5px;color:var(--text-dim);padding:3px 0;border-bottom:1px solid var(--border)">'
           +'<span style="color:'+s2.cor+';font-weight:800">'+s2.ico+' '+s2.rot+'</span> · '
           +eh(v.responsavelNome||'—')+(v.quando?' · '+_vtDataBR(v.quando):'')
+          +(v.relatorio?' · <span style="cursor:pointer;text-decoration:underline" onclick="vtRelAbrir(\''+eh(v.id)+'\')">📄 relatório</span>':'')
           +(v.motivoCancelamento?' · <i>'+eh(v.motivoCancelamento)+'</i>':'')+'</div>';
       }).join('')
       +'</div>';
@@ -9465,7 +9555,8 @@ async function vtIndexCarregar(){
 function _vtResumo(v){
   return {id:v.id, orcamentoId:v.orcamentoId, orcNum:v.orcNum||'', cliente:v.cliente||'',
           evento:v.evento||'', consultor:v.consultor||'', quando:v.quando||'',
-          responsavelNome:v.responsavelNome||'', endereco:v.endereco||'', status:v.status||''};
+          responsavelNome:v.responsavelNome||'', endereco:v.endereco||'', status:v.status||'',
+          relatorioConcluido:!!(v.relatorio&&v.relatorio.concluido)};
 }
 
 async function _vtIndexAtualizar(orcId, itens){
@@ -9490,7 +9581,7 @@ function _vtItensDoDia(diaISO){
       __vt:v,
       o:{__vt:v, driveId:v.orcamentoId,
          form:{'f-cliente':v.cliente||'—',
-               'f-nome-evento':'🔎 VT'+(v.responsavelNome?' · '+v.responsavelNome:''),
+               'f-nome-evento':(v.relatorioConcluido?'✅ VT':'🔎 VT')+(v.responsavelNome?' · '+v.responsavelNome:''),
                'f-num':v.orcNum||'', 'f-cons':v.consultor||'',
                'f-tipo':'Visita técnica', 'f-local':v.endereco||''},
          dados:{}},
@@ -9588,6 +9679,630 @@ async function vtRemoverDaAgenda(orcId, vtId){
     vt.googleAgenda.vtEventId='';
     await _vtGravar(orcId, vtDoOrcamento(orcId).map(function(v){ return v.id===vt.id?vt:v; }));
   }catch(e){ console.warn('vtRemoverDaAgenda:',e); }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   VT — etapa 2: O RELATÓRIO
+   ──────────────────────────────────────────────────────────────────────────
+   O formulário é o "Crazy Som — Formulário de Visita Técnica" que o Fabiano
+   mandou em 30/dez/2026, seção por seção, campo por campo. Só o croqui ficou
+   de fora, a pedido dele.
+
+   Por que o formulário é uma TABELA de dados, e não HTML escrito à mão:
+   são mais de 100 campos em 15 seções. Escritos um a um, cada mudança no
+   formulário vira caça ao HTML; descritos numa tabela, a tela, o PDF, a
+   contagem de preenchimento e os testes leem todos a mesma fonte.
+
+   Tipos de campo:
+     txt   texto curto          num   número (teclado numérico no celular)
+     area  texto longo          data  data        hora  hora
+     opc   UMA escolha entre várias (botões, não lista)
+     multi VÁRIAS escolhas (botões que ligam e desligam)
+   Botão em vez de lista porque o técnico preenche em pé, com uma mão —
+   lista suspensa no celular exige duas mãos e três toques.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+var VT_FOTO_CATS=['Vista geral','Acesso','Palco/LED','Quadro de energia','Pé-direito','Detalhes'];
+
+var VT_FORM_SECOES=[
+ {id:'s1', t:'01 · Identificação da visita', campos:[
+   {k:'contatoFuncao', r:'Função do contato no local', tipo:'txt'},
+   {k:'dataEvento',    r:'Data do evento',     tipo:'data'},
+   {k:'horaInicio',    r:'Horário de início',  tipo:'hora'},
+   {k:'horaTermino',   r:'Horário de término', tipo:'hora'},
+   {k:'publico',       r:'Público estimado',   tipo:'num'}
+ ]},
+ {id:'s2', t:'02 · Dados do local', campos:[
+   {k:'espaco',    r:'Nome do espaço / local', tipo:'txt'},
+   {k:'cidade',    r:'Cidade', tipo:'txt'},
+   {k:'enderecoCompleto', r:'Endereço completo', tipo:'txt', largo:true},
+   {k:'ambiente',  r:'Ambiente', tipo:'opc', ops:['Interno','Externo','Misto']},
+   {k:'piso',      r:'Piso', tipo:'opc', ops:['Nivelado','Desnivelado','Carpete','Grama']},
+   {k:'areaM2',    r:'Área aproximada (m²)', tipo:'num'},
+   {k:'peDireito', r:'Pé-direito / altura livre (m)', tipo:'num'},
+   {k:'capacidade',r:'Capacidade do local (pessoas)', tipo:'num'},
+   {k:'formato',   r:'Formato da montagem', tipo:'opc', ops:['Auditório','Mesas / banquete','Em pé','U / espinha','Sala de aula'], largo:true},
+   {k:'cobertura', r:'Cobertura contra chuva (externo)', tipo:'opc', ops:['Sim','Não','Parcial','Não se aplica'], largo:true}
+ ]},
+ {id:'s3', t:'03 · Acesso e logística', campos:[
+   {k:'acessoCarga',  r:'Acesso carga/descarga', tipo:'opc', ops:['Fácil','Médio','Difícil']},
+   {k:'doca',         r:'Doca de carga', tipo:'opc', ops:['Sim','Não']},
+   {k:'acessoAmb',    r:'Acesso ao ambiente', tipo:'opc', ops:['Térreo','Escada','Elevador','Rampa'], largo:true},
+   {k:'distVeiculo',  r:'Distância do veículo até a montagem (m)', tipo:'num'},
+   {k:'largPortas',   r:'Largura mínima de portas/corredores (m)', tipo:'num'},
+   {k:'elevDim',      r:'Elevador — dimensões L × P × A (m)', tipo:'txt'},
+   {k:'elevKg',       r:'Elevador — capacidade (kg)', tipo:'num'},
+   {k:'credenciamento', r:'Credenciamento / autorização de acesso', tipo:'opc', ops:['Sim','Não']},
+   {k:'estacionamento', r:'Estacionamento para a equipe', tipo:'opc', ops:['Sim','Não']},
+   {k:'restrHorario', r:'Restrição de horário para carga/descarga', tipo:'txt', largo:true},
+   {k:'obsAcesso',    r:'Observações de acesso e logística', tipo:'area', largo:true}
+ ]},
+ {id:'s4', t:'04 · Montagem e desmontagem', campos:[
+   {k:'janelaMontagem',   r:'Data / horário disponível para montagem', tipo:'txt'},
+   {k:'janelaDesmontagem',r:'Data / horário disponível para desmontagem', tipo:'txt'},
+   {k:'turnaround', r:'Há evento anterior no local (turnaround)', tipo:'opc', ops:['Sim','Não']},
+   {k:'ruidoMont',  r:'Restrição de ruído na montagem', tipo:'opc', ops:['Sim','Não']},
+   {k:'guardaCases',r:'Local para guarda de cases / equipamentos vazios', tipo:'txt', largo:true}
+ ]},
+ {id:'s5', t:'05 · Energia elétrica', campos:[
+   {k:'voltagem',   r:'Voltagem disponível', tipo:'multi', ops:['110V','220V','Trifásico']},
+   {k:'amperagem',  r:'Amperagem / carga disponível', tipo:'txt'},
+   {k:'pontosEnergia', r:'Pontos de energia disponíveis (qtd / local)', tipo:'txt'},
+   {k:'distQuadro', r:'Distância do quadro até a área técnica (m)', tipo:'num'},
+   {k:'aterramento',r:'Aterramento', tipo:'opc', ops:['Sim','Não','Não sabe']},
+   {k:'gerador',    r:'Necessita gerador', tipo:'opc', ops:['Sim','Não']},
+   {k:'localQuadro',r:'Localização do quadro de energia', tipo:'txt', largo:true},
+   {k:'obsEnergia', r:'Observações de energia', tipo:'area', largo:true}
+ ]},
+ {id:'s6', t:'06 · Som / sonorização', campos:[
+   {k:'usoSom',    r:'Tipo de uso', tipo:'multi', ops:['Palestra','Música ambiente','DJ','Banda','Cerimônia','Híbrido'], largo:true},
+   {k:'nMics',     r:'Nº de microfones simultâneos', tipo:'num'},
+   {k:'tiposMic',  r:'Tipos de microfone', tipo:'multi', ops:['Mão','Lapela','Headset','Gooseneck']},
+   {k:'retorno',   r:'Retorno / monitor', tipo:'opc', ops:['Sim','Não']},
+   {k:'posFOH',    r:'Posição da mesa de som (FOH)', tipo:'txt'},
+   {k:'audioTransm', r:'Necessita ligação de áudio para transmissão?', tipo:'opc', ops:['Sim','Não']},
+   {k:'obsSom',    r:'Observações acústicas / som', tipo:'area', largo:true}
+ ]},
+ {id:'s7', t:'07 · Iluminação', campos:[
+   {k:'tipoLuz',   r:'Tipo', tipo:'multi', ops:['Cênica','Decorativa','Ambiente','Arquitetural'], largo:true},
+   {k:'rigging',   r:'Pontos de fixação / rigging disponíveis', tipo:'txt'},
+   {k:'blackout',  r:'Blackout / controle de luz natural', tipo:'opc', ops:['Sim','Não','Parcial']},
+   {k:'corTematica', r:'Cor / temática desejada pelo cliente', tipo:'txt', largo:true},
+   {k:'obsLuz',    r:'Observações de iluminação', tipo:'area', largo:true}
+ ]},
+ {id:'s8', t:'08 · Painel de LED', campos:[
+   {k:'ledNecessita', r:'Necessita painel de LED', tipo:'opc', ops:['Sim','Não']},
+   {k:'ledDim',    r:'Dimensões desejadas L × A (m)', tipo:'txt'},
+   {k:'ledArea',   r:'Área total (m²)', tipo:'num'},
+   {k:'ledFixacao',r:'Fixação', tipo:'opc', ops:['Chão','Ground support','Voo / rigging','Totem'], largo:true},
+   {k:'ledDistPublico', r:'Distância mínima do público (m)', tipo:'num'},
+   {k:'ledLocal',  r:'Local de instalação do painel', tipo:'txt'},
+   {k:'ledSol',    r:'Contra luz solar direta', tipo:'opc', ops:['Sim','Não']},
+   {k:'ledPitch',  r:'Pitch sugerido', tipo:'txt'},
+   {k:'obsLed',    r:'Observações do painel de LED', tipo:'area', largo:true}
+ ]},
+ {id:'s9', t:'09 · Projeção / telão', campos:[
+   {k:'projNecessita', r:'Necessita projeção', tipo:'opc', ops:['Sim','Não']},
+   {k:'projSuperficie',r:'Superfície', tipo:'opc', ops:['Tela','Parede','Mapeamento']},
+   {k:'projDist',  r:'Distância de projeção (m)', tipo:'num'},
+   {k:'projEscuro',r:'Ambiente escurecível', tipo:'opc', ops:['Sim','Não','Parcial']},
+   {k:'obsProj',   r:'Observações de projeção', tipo:'area', largo:true}
+ ]},
+ {id:'s10', t:'10 · Palco e estrutura', campos:[
+   {k:'palcoNecessita', r:'Necessita palco', tipo:'opc', ops:['Sim','Não']},
+   {k:'palcoDim',  r:'Dimensões L × P (m)', tipo:'txt'},
+   {k:'palcoAltura', r:'Altura do palco (m)', tipo:'num'},
+   {k:'palcoAcesso', r:'Acesso ao palco', tipo:'opc', ops:['Escada','Rampa','Ambos']},
+   {k:'palcoAcab', r:'Acabamento', tipo:'opc', ops:['Saia','Carpete','Ambos']},
+   {k:'estrutura', r:'Estrutura (Q30 / Q50 / box truss / testeira)', tipo:'txt', largo:true},
+   {k:'obsPalco',  r:'Observações de palco e estrutura', tipo:'area', largo:true}
+ ]},
+ {id:'s11', t:'11 · Backdrop / cenografia', campos:[
+   {k:'backNecessita', r:'Necessita backdrop', tipo:'opc', ops:['Sim','Não']},
+   {k:'backDim',   r:'Dimensões L × A (m)', tipo:'txt'},
+   {k:'backTipo',  r:'Tipo', tipo:'opc', ops:['Tecido','Lona','Painel','Ripado']},
+   {k:'backFixacao', r:'Forma de fixação / sustentação', tipo:'txt', largo:true},
+   {k:'obsBack',   r:'Observações de backdrop / cenografia', tipo:'area', largo:true}
+ ]},
+ {id:'s12', t:'12 · Transmissão / gravação', campos:[
+   {k:'gravacao',  r:'Gravação', tipo:'opc', ops:['Sim','Não']},
+   {k:'streaming', r:'Transmissão (streaming)', tipo:'opc', ops:['Sim','Não']},
+   {k:'nCameras',  r:'Nº de câmeras', tipo:'num'},
+   {k:'internet',  r:'Internet no local', tipo:'opc', ops:['Sim','Não']},
+   {k:'internetTipo', r:'Tipo', tipo:'opc', ops:['Cabeada','Wi-Fi']},
+   {k:'internetVel',  r:'Velocidade / plataforma', tipo:'txt'},
+   {k:'obsTransm', r:'Observações de transmissão / gravação', tipo:'area', largo:true}
+ ]},
+ {id:'s13', t:'13 · Riscos e segurança', campos:[
+   {k:'riscos',    r:'Riscos identificados', tipo:'multi', ops:['Chuva','Energia','Acesso','Altura','Público','Nenhum'], largo:true},
+   {k:'epis',      r:'EPIs necessários', tipo:'txt'},
+   {k:'art',       r:'Necessita ART / laudo estrutural', tipo:'opc', ops:['Sim','Não']},
+   {k:'obsSeguranca', r:'Restrições do local e observações de segurança', tipo:'area', largo:true}
+ ]},
+ {id:'s14', t:'14 · Registro fotográfico', fotos:true, campos:[
+   {k:'fotosFeitas', r:'Fotos realizadas', tipo:'multi', ops:VT_FOTO_CATS, largo:true}
+ ]},
+ {id:'s15', t:'15 · Resumo e próximos passos', campos:[
+   {k:'escopo',    r:'Serviços a orçar / escopo levantado', tipo:'area', largo:true},
+   {k:'prazoProposta', r:'Prazo estimado de envio da proposta', tipo:'txt'},
+   {k:'respComercial', r:'Responsável comercial', tipo:'txt'},
+   {k:'contatoAcompanhou', r:'O contato do local acompanhou a visita', tipo:'opc', ops:['Sim','Não']}
+ ]}
+];
+
+function _vtCampoPorChave(k){
+  for(var i=0;i<VT_FORM_SECOES.length;i++){
+    var c=VT_FORM_SECOES[i].campos.filter(function(x){ return x.k===k; })[0];
+    if(c) return c;
+  }
+  return null;
+}
+
+// Campo preenchido: texto com conteúdo, número (inclusive zero) ou ao menos
+// uma escolha marcada. Serve para a contagem "7 de 11" de cada seção.
+function _vtCampoPreenchido(campo, v){
+  if(campo.tipo==='multi') return !!(v && v.length);
+  if(v===0) return true;
+  return !!(v!==undefined && v!==null && String(v).trim()!=='');
+}
+
+function _vtSecaoProgresso(sec, campos){
+  var tot=sec.campos.length, ok=0;
+  sec.campos.forEach(function(c){ if(_vtCampoPreenchido(c, (campos||{})[c.k])) ok++; });
+  return {ok:ok, total:tot};
+}
+
+function vtRelProgresso(vt){
+  var campos=(vt&&vt.relatorio&&vt.relatorio.campos)||{};
+  var tot=0, ok=0;
+  VT_FORM_SECOES.forEach(function(sec){
+    var p=_vtSecaoProgresso(sec, campos);
+    tot+=p.total; ok+=p.ok;
+  });
+  var fotos=((vt&&vt.relatorio&&vt.relatorio.fotos)||[]).length;
+  return {ok:ok, total:tot, pct:tot?Math.round(ok*100/tot):0, fotos:fotos,
+          concluido:!!(vt&&vt.relatorio&&vt.relatorio.concluido)};
+}
+
+/* ── As fotos ─────────────────────────────────────────────────────────────
+   Mesma máquina dos anexos, de propósito: reduz a imagem no navegador,
+   tenta o Storage uma vez por sessão e, como o Storage não está ativo no
+   projeto, grava no Firestore em pedaços e RELÊ para conferir. Se um dia
+   ligarem o Storage, as fotos passam a ir por lá sozinhas.
+   Foto nenhuma é apagada: quem errou a foto marca "fora do relatório", e
+   ela continua guardada.                                                 */
+
+var _vtFotoOcupado=false;
+
+async function _vtSubirFoto(file, idOrc, cat, onStatus){
+  if(!file.size) throw new Error('o navegador leu 0 byte nesta foto. Se ela estiver só na nuvem (OneDrive/Google Fotos), baixe para o aparelho antes de anexar.');
+  onStatus('⏳ Preparando '+file.name+'...');
+  var corpo=_anxEhImagem(file.type,file.name)?await _anxReduzirImagem(file):file;
+  if(!corpo||!corpo.size) throw new Error('a foto ficou vazia ao ser preparada. Tente de novo.');
+  if(corpo.size>ANX_MAX_MB*1024*1024) throw new Error(_anxTamanho(corpo.size)+' — o limite é '+ANX_MAX_MB+' MB por foto.');
+  var id='vtf_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
+  var reg={id:id, nome:file.name, tipo:file.type||'image/jpeg', tamanho:corpo.size,
+           cat:cat||VT_FOTO_CATS[0], legenda:'', noRelatorio:true,
+           usuarioNome:(usuarioAtual&&usuarioAtual.nome)||'', dataISO:new Date().toISOString()};
+  if(fbStorage && ANX_VIA_STORAGE!==false){
+    try{
+      var caminho='vt/'+idOrc+'/'+id+'-'+_anxNomeSeguro(file.name);
+      reg.url=await _anxSubirStorage(corpo, file.type, caminho, idOrc, file.name, function(){});
+      reg.local='storage'; reg.path=caminho;
+      ANX_VIA_STORAGE=true;
+      return reg;
+    }catch(e){ ANX_VIA_STORAGE=false; }
+  }
+  onStatus('⏳ Enviando '+file.name+'...');
+  var rFs=await _anxSubirFirestore(corpo, id, idOrc, function(){});
+  reg.local='firestore'; reg.partes=rFs.partes; reg.col=rFs.col; reg.orcamento=idOrc;
+  onStatus('🔍 Conferindo '+file.name+'...');
+  var conf=await _anxConferir(reg, corpo.size);
+  if(!conf.ok){ await _anxApagarFirestore(reg); throw new Error(conf.erro); }
+  return reg;
+}
+
+/* ── A tela do relatório ──────────────────────────────────────────────────
+   Tudo o que é digitado vai para _vtRelRascunho na hora; o botão Salvar é
+   que grava no banco. Assim o técnico preenche sem internet oscilando a
+   cada tecla, e o aviso "não salvo" diz quando ainda falta gravar.      */
+
+var _vtRelVT=null;        // VT aberta no relatório
+var _vtRelOrc='';
+var _vtRelRascunho={};    // campos em edição
+var _vtRelFotos=[];       // fotos em edição
+var _vtRelSujo=false;
+var _vtRelAbertas={};     // seções abertas
+
+function _vtRelMarcarSujo(){
+  _vtRelSujo=true;
+  var el=document.getElementById('vt-rel-status');
+  if(el) el.innerHTML='<span style="color:#ef6c00">● alterações não salvas</span>';
+}
+
+function vtRelAbrir(vtId){
+  var orcId=driveIdAtual||'';
+  var vt=vtPorId(orcId, vtId);
+  if(!vt){ alert('Visita técnica não encontrada.'); return; }
+  _vtRelVT=vt; _vtRelOrc=orcId;
+  _vtRelRascunho=JSON.parse(JSON.stringify((vt.relatorio&&vt.relatorio.campos)||{}));
+  _vtRelFotos=JSON.parse(JSON.stringify((vt.relatorio&&vt.relatorio.fotos)||[]));
+  _vtRelSujo=false;
+  // Primeira abertura já traz o que o sistema sabe — o técnico não redigita
+  // o que o orçamento tem.
+  if(!vt.relatorio){
+    var f=(typeof getForm==='function'&&driveIdAtual===orcId)?getForm():{};
+    _vtRelRascunho.espaco=_vtRelRascunho.espaco||f['f-local']||'';
+    _vtRelRascunho.cidade=_vtRelRascunho.cidade||f['f-cid-ev']||f['f-cidade']||'';
+    _vtRelRascunho.enderecoCompleto=_vtRelRascunho.enderecoCompleto||vt.endereco||'';
+    _vtRelRascunho.dataEvento=_vtRelRascunho.dataEvento||f['f-dia']||'';
+    _vtRelRascunho.horaInicio=_vtRelRascunho.horaInicio||f['f-hi']||'';
+    _vtRelRascunho.horaTermino=_vtRelRascunho.horaTermino||f['f-hf']||'';
+    _vtRelRascunho.respComercial=_vtRelRascunho.respComercial||vt.consultor||'';
+    _vtRelRascunho.janelaMontagem=_vtRelRascunho.janelaMontagem||(f['f-dm']?(_vtDataBR(f['f-dm'])+(f['f-hm']?' '+f['f-hm']:'')):'');
+    _vtRelRascunho.janelaDesmontagem=_vtRelRascunho.janelaDesmontagem||(f['f-dd']?(_vtDataBR(f['f-dd'])+(f['f-hd']?' '+f['f-hd']:'')):'');
+  }
+  // Abre na primeira seção que ainda falta preencher.
+  _vtRelAbertas={};
+  var alvo=VT_FORM_SECOES.filter(function(sec){
+    var p=_vtSecaoProgresso(sec,_vtRelRascunho); return p.ok<p.total;
+  })[0]||VT_FORM_SECOES[0];
+  _vtRelAbertas[alvo.id]=true;
+  _abrirOv('vt-rel-ov');
+  vtRelRenderizar();
+  _vtRelCarregarThumbs();
+}
+
+function vtRelFechar(){
+  if(_vtRelSujo && !confirm('Há alterações não salvas no relatório. Fechar mesmo assim?')) return;
+  var ov=document.getElementById('vt-rel-ov');
+  if(ov) ov.classList.remove('open');
+  Object.keys(_vtThumbCache).forEach(function(k){ try{ URL.revokeObjectURL(_vtThumbCache[k]); }catch(e){} });
+  _vtThumbCache={};
+  _vtRelVT=null; _vtRelSujo=false;
+}
+
+function _vtRelCampoHTML(c){
+  var v=_vtRelRascunho[c.k];
+  var h='<div class="vt-campo'+(c.largo?' largo':'')+'"><label>'+eh(c.r)+'</label>';
+  if(c.tipo==='opc'||c.tipo==='multi'){
+    var sel=c.tipo==='multi'?(v||[]):(v?[v]:[]);
+    h+='<div class="vt-ops">'+c.ops.map(function(op){
+      var on=sel.indexOf(op)>=0;
+      return '<div class="vt-op'+(on?' on':'')+'" onclick="vtRelToggle(\''+eh(c.k)+'\',\''+eh(op).replace(/'/g,"\\'")+'\')">'+eh(op)+'</div>';
+    }).join('')+'</div>';
+  } else if(c.tipo==='area'){
+    h+='<textarea id="vtf-'+eh(c.k)+'" oninput="vtRelSet(\''+eh(c.k)+'\',this.value)">'+eh(v||'').replace(/&quot;/g,'"')+'</textarea>';
+  } else {
+    var t=c.tipo==='num'?'number':(c.tipo==='data'?'date':(c.tipo==='hora'?'time':'text'));
+    h+='<input type="'+t+'"'+(c.tipo==='num'?' inputmode="decimal" step="any"':'')
+      +' id="vtf-'+eh(c.k)+'" value="'+eh(v===0?'0':(v||''))+'" oninput="vtRelSet(\''+eh(c.k)+'\',this.value)">';
+  }
+  return h+'</div>';
+}
+
+function vtRelSet(k, v){ _vtRelRascunho[k]=v; _vtRelMarcarSujo(); _vtRelAtualizarProgresso(); }
+
+function vtRelToggle(k, op){
+  var c=_vtCampoPorChave(k);
+  if(!c) return;
+  if(c.tipo==='multi'){
+    var arr=(_vtRelRascunho[k]||[]).slice();
+    var i=arr.indexOf(op);
+    if(i>=0) arr.splice(i,1); else arr.push(op);
+    _vtRelRascunho[k]=arr;
+  } else {
+    // Tocar de novo na mesma opção desmarca — é como se desfaz um toque
+    // errado sem precisar de um botão "limpar".
+    _vtRelRascunho[k]=(_vtRelRascunho[k]===op)?'':op;
+  }
+  _vtRelMarcarSujo();
+  vtRelRenderizar();
+}
+
+function vtRelSecao(id){
+  _vtRelAbertas[id]=!_vtRelAbertas[id];
+  vtRelRenderizar();
+}
+
+function _vtRelAtualizarProgresso(){
+  var tot=0, ok=0;
+  VT_FORM_SECOES.forEach(function(sec){
+    var p=_vtSecaoProgresso(sec,_vtRelRascunho); tot+=p.total; ok+=p.ok;
+  });
+  var pct=tot?Math.round(ok*100/tot):0;
+  var f=document.getElementById('vt-rel-progresso-fill');
+  if(f) f.style.width=pct+'%';
+  var t=document.getElementById('vt-rel-progresso-txt');
+  if(t) t.textContent=ok+' de '+tot+' campos · '+_vtRelFotos.filter(function(x){return x.noRelatorio!==false;}).length+' foto(s)';
+}
+
+function vtRelRenderizar(){
+  var vt=_vtRelVT;
+  if(!vt) return;
+  document.getElementById('vt-rel-titulo').textContent='🔎 Relatório — '+(vt.cliente||'');
+  document.getElementById('vt-rel-sub').textContent=[(vt.orcNum||''), (vt.evento||''),
+    'Visita em '+_vtDataBR(vt.quando), 'Responsável: '+(vt.responsavelNome||'—')].filter(Boolean).join(' · ');
+
+  var html=VT_FORM_SECOES.map(function(sec){
+    var p=_vtSecaoProgresso(sec,_vtRelRascunho);
+    var completa=p.ok===p.total;
+    var aberta=!!_vtRelAbertas[sec.id];
+    return '<div class="vt-sec'+(aberta?' aberta':'')+'">'
+      +'<div class="vt-sec-cab" onclick="vtRelSecao(\''+sec.id+'\')">'
+      +'<span>'+(completa?'✅ ':(p.ok?'🟡 ':'⬜ '))+eh(sec.t)+'</span>'
+      +'<span style="font-size:10px;color:var(--text-dim);font-weight:700;white-space:nowrap">'+p.ok+'/'+p.total+' '+(aberta?'▲':'▼')+'</span>'
+      +'</div>'
+      +'<div class="vt-sec-cont">'
+      +'<div class="vt-grid">'+sec.campos.map(_vtRelCampoHTML).join('')+'</div>'
+      +(sec.fotos?_vtRelFotosHTML():'')
+      +'</div></div>';
+  }).join('');
+  document.getElementById('vt-rel-corpo').innerHTML=html;
+
+  var bc=document.getElementById('vt-rel-concluir');
+  if(bc) bc.textContent=(vt.relatorio&&vt.relatorio.concluido)?'↩️ Reabrir':'✅ Concluir';
+  var st=document.getElementById('vt-rel-status');
+  if(st && !_vtRelSujo){
+    st.innerHTML=(vt.relatorio&&vt.relatorio.concluido)
+      ? '<span style="color:#66bb6a">✅ concluído em '+eh(vt.relatorio.concluidoEm||'')+' por '+eh(vt.relatorio.concluidoPor||'')+'</span>'
+      : (vt.relatorio?('salvo em '+eh(vt.relatorio.salvoEm||'')):'relatório ainda não iniciado');
+  }
+  _vtRelAtualizarProgresso();
+}
+
+function _vtRelFotosHTML(){
+  var h='<div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px">'
+    +'<div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-bottom:7px">'
+    +'<label style="margin:0;font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--text-dim);font-weight:700">Categoria da próxima foto</label>'
+    +'<select id="vt-foto-cat" style="padding:8px 9px;font-size:12px;border:1px solid var(--border);border-radius:5px;background:var(--input-bg);color:var(--text)">'
+    +VT_FOTO_CATS.map(function(c){ return '<option>'+eh(c)+'</option>'; }).join('')+'</select>'
+    +'</div>'
+    +'<input type="file" id="vt-foto-input" accept="image/*" capture="environment" multiple style="display:none" onchange="vtFotoSelecionar(this)">'
+    +'<button class="btn btn-r btn-sm" style="width:100%;padding:12px" onclick="document.getElementById(\'vt-foto-input\').click()">📷 Tirar ou escolher fotos</button>'
+    +'<div id="vt-foto-status" style="font-size:10.5px;color:var(--text-dim);margin-top:6px"></div>';
+  if(_vtRelFotos.length){
+    h+='<div class="vt-fotos">'+_vtRelFotos.map(function(ft,i){
+      return '<div class="vt-foto'+(ft.noRelatorio===false?' fora':'')+'" id="vt-foto-card-'+i+'">'
+        +'<img id="vt-foto-thumb-'+i+'" alt="'+eh(ft.nome)+'" onclick="vtFotoVer('+i+')" src="'+(ft.url?eh(ft.url):'')+'">'
+        +'<div class="cap">'+eh(ft.cat||'')+'</div>'
+        +'<div class="acoes">'
+        +'<button onclick="vtFotoNoRelatorio('+i+')">'+(ft.noRelatorio===false?'incluir':'tirar')+'</button>'
+        +'<button onclick="vtFotoLegenda('+i+')">legenda</button>'
+        +'</div></div>';
+    }).join('')+'</div>'
+    +'<div style="font-size:9.5px;color:var(--text-muted);margin-top:5px;font-style:italic">Foto nenhuma é apagada: "tirar" só a deixa fora do relatório, e ela continua guardada.</div>';
+  }
+  return h+'</div>';
+}
+
+/* ── Fotos: enviar, ver, legendar ─────────────────────────────────────── */
+
+var _vtThumbCache={};   // id da foto → objectURL (solto ao fechar a tela)
+
+function _vtFotoStatus(txt, erro){
+  var el=document.getElementById('vt-foto-status');
+  if(el) el.innerHTML=erro?('<span style="color:#ef5350">'+eh(txt)+'</span>'):eh(txt);
+}
+
+async function vtFotoSelecionar(input){
+  var arquivos=[].slice.call(input.files||[]);
+  if(!arquivos.length){ input.value=''; return; }
+  if(_vtFotoOcupado){ input.value=''; _vtFotoStatus('⏳ Aguarde o envio anterior terminar.', true); return; }
+  var cat=(document.getElementById('vt-foto-cat')||{}).value||VT_FOTO_CATS[0];
+  _vtFotoOcupado=true;
+  var ok=0, falhas=[];
+  for(var i=0;i<arquivos.length;i++){
+    var rot=(arquivos.length>1?((i+1)+' de '+arquivos.length+': '):'');
+    try{
+      var reg=await _vtSubirFoto(arquivos[i], _vtRelOrc, cat, function(t){ _vtFotoStatus(rot+t); });
+      _vtRelFotos.push(reg); ok++;
+    }catch(e){ falhas.push(arquivos[i].name+': '+((e&&e.message)||e)); }
+  }
+  input.value='';
+  _vtFotoOcupado=false;
+  // A foto já está no servidor; o relatório grava junto para o registro dela
+  // não se perder se o aparelho fechar a tela antes do Salvar.
+  if(ok) await _vtRelGravar(false);
+  vtRelRenderizar();
+  _vtFotoStatus(falhas.length?('⚠️ '+falhas.join(' · ')):(ok+' foto(s) enviada(s).'), !!falhas.length);
+  _vtRelCarregarThumbs();
+}
+
+// As miniaturas são carregadas depois de desenhar a tela: cada uma é
+// remontada dos pedaços do banco, e esperar por todas antes de mostrar algo
+// deixaria o técnico olhando para uma tela vazia.
+async function _vtRelCarregarThumbs(){
+  for(var i=0;i<_vtRelFotos.length;i++){
+    var ft=_vtRelFotos[i];
+    var img=document.getElementById('vt-foto-thumb-'+i);
+    if(!img || img.getAttribute('src')) continue;
+    try{
+      if(!_vtThumbCache[ft.id]){
+        var blob=await _anxBaixarFirestore(ft);
+        _vtThumbCache[ft.id]=URL.createObjectURL(blob);
+      }
+      var el=document.getElementById('vt-foto-thumb-'+i);
+      if(el) el.src=_vtThumbCache[ft.id];
+    }catch(e){ console.warn('thumb VT:',e); }
+  }
+}
+
+async function vtFotoVer(i){
+  var ft=_vtRelFotos[i];
+  if(!ft) return;
+  document.getElementById('vt-foto-tit').textContent=(ft.cat||'')+' · '+(ft.legenda||ft.nome||'');
+  document.getElementById('vt-foto-palco').innerHTML='<div style="color:#888;padding:40px">Carregando...</div>';
+  _abrirOv('vt-foto-ov');
+  try{
+    var src=ft.url||_vtThumbCache[ft.id];
+    if(!src){ var blob=await _anxBaixarFirestore(ft); src=_vtThumbCache[ft.id]=URL.createObjectURL(blob); }
+    document.getElementById('vt-foto-palco').innerHTML='<img src="'+eh(src)+'" style="max-width:100%;max-height:78vh;border-radius:4px">';
+  }catch(e){
+    document.getElementById('vt-foto-palco').innerHTML='<div style="color:#ef5350;padding:30px">Não consegui abrir esta foto: '+eh((e&&e.message)||e)+'</div>';
+  }
+}
+function vtFotoFechar(){ var o=document.getElementById('vt-foto-ov'); if(o) o.classList.remove('open'); }
+
+function vtFotoNoRelatorio(i){
+  var ft=_vtRelFotos[i];
+  if(!ft) return;
+  ft.noRelatorio=(ft.noRelatorio===false);
+  _vtRelMarcarSujo();
+  vtRelRenderizar(); _vtRelCarregarThumbs();
+}
+
+function vtFotoLegenda(i){
+  var ft=_vtRelFotos[i];
+  if(!ft) return;
+  var v=prompt('Legenda da foto ('+(ft.cat||'')+'):', ft.legenda||'');
+  if(v===null) return;
+  ft.legenda=v;
+  _vtRelMarcarSujo();
+  vtRelRenderizar(); _vtRelCarregarThumbs();
+}
+
+/* ── Gravar o relatório ───────────────────────────────────────────────── */
+
+async function _vtRelGravar(avisar){
+  var vt=_vtRelVT;
+  if(!vt) return false;
+  var ant=vt.relatorio||{};
+  vt.relatorio={
+    campos:JSON.parse(JSON.stringify(_vtRelRascunho)),
+    fotos:JSON.parse(JSON.stringify(_vtRelFotos)),
+    concluido:!!ant.concluido, concluidoEm:ant.concluidoEm||'', concluidoPor:ant.concluidoPor||'',
+    salvoEm:new Date().toLocaleString('pt-BR'),
+    salvoPor:(usuarioAtual&&usuarioAtual.nome)||''
+  };
+  var itens=vtDoOrcamento(_vtRelOrc).map(function(v){ return v.id===vt.id?vt:v; });
+  var r=await _vtGravar(_vtRelOrc, itens);
+  if(!r.ok){
+    if(avisar) alert('Não consegui gravar o relatório: '+r.erro);
+    return false;
+  }
+  _vtRelSujo=false;
+  return true;
+}
+
+async function vtRelSalvar(){
+  var st=document.getElementById('vt-rel-status');
+  if(st) st.textContent='⏳ Salvando...';
+  var ok=await _vtRelGravar(true);
+  if(ok){ vtRelRenderizar(); _vtRelCarregarThumbs(); _vtRenderPainel(_vtRelOrc); }
+}
+
+/* Concluir é o que a etapa 3 vai olhar para liberar a montagem. Relatório
+   pela metade pode ser concluído — mas com o aviso na cara, porque é
+   justamente a informação faltando que gera o dimensionamento errado. */
+async function vtRelConcluir(){
+  var vt=_vtRelVT;
+  if(!vt) return;
+  if(vt.relatorio&&vt.relatorio.concluido){
+    if(!confirm('Reabrir o relatório para edição?')) return;
+    await _vtRelGravar(true);
+    vt.relatorio.concluido=false; vt.relatorio.concluidoEm=''; vt.relatorio.concluidoPor='';
+    vt.historico=(vt.historico||[]).concat([{em:new Date().toLocaleString('pt-BR'), por:(usuarioAtual&&usuarioAtual.nome)||'', acao:'relatório reaberto'}]);
+  } else {
+    var tot=0, ok=0;
+    VT_FORM_SECOES.forEach(function(sec){ var p=_vtSecaoProgresso(sec,_vtRelRascunho); tot+=p.total; ok+=p.ok; });
+    var nf=_vtRelFotos.filter(function(x){ return x.noRelatorio!==false; }).length;
+    var faltas=[];
+    if(ok<tot) faltas.push((tot-ok)+' campo(s) em branco');
+    if(!nf) faltas.push('nenhuma foto');
+    if(faltas.length && !confirm('O relatório vai ser concluído com '+faltas.join(' e ')+'.\n\nÉ a informação do local que dimensiona a montagem. Concluir assim mesmo?')) return;
+    await _vtRelGravar(true);
+    vt.relatorio.concluido=true;
+    vt.relatorio.concluidoEm=new Date().toLocaleString('pt-BR');
+    vt.relatorio.concluidoPor=(usuarioAtual&&usuarioAtual.nome)||'';
+    vt.status='realizada';
+    vt.historico=(vt.historico||[]).concat([{em:vt.relatorio.concluidoEm, por:vt.relatorio.concluidoPor, acao:'relatório concluído'}]);
+  }
+  var itens=vtDoOrcamento(_vtRelOrc).map(function(v){ return v.id===vt.id?vt:v; });
+  var r=await _vtGravar(_vtRelOrc, itens);
+  if(!r.ok){ alert('Não consegui gravar: '+r.erro); return; }
+  await _vtIndexAtualizar(_vtRelOrc, itens);
+  vtRelRenderizar();
+  _vtRenderPainel(_vtRelOrc);
+  if(typeof renderMontagemGate==='function') renderMontagemGate();
+  _toastMostrar(vt.relatorio.concluido?'✅ Relatório da visita técnica concluído.':'Relatório reaberto para edição.','ok',5000);
+}
+
+/* ── PDF do relatório: o mesmo formulário, preenchido ─────────────────── */
+
+function _vtRelValorTexto(c, v){
+  if(c.tipo==='multi') return (v||[]).join(', ');
+  if(c.tipo==='data') return v?_vtDataBR(v):'';
+  return (v===0?'0':(v||''));
+}
+
+async function vtRelImprimir(){
+  var vt=_vtRelVT;
+  if(!vt) return;
+  _vtFotoStatus('⏳ Montando o PDF...');
+  // As fotos entram embutidas: o PDF precisa valer sozinho, fora do sistema.
+  var fotos=[];
+  for(var i=0;i<_vtRelFotos.length;i++){
+    var ft=_vtRelFotos[i];
+    if(ft.noRelatorio===false) continue;
+    try{
+      var src=ft.url;
+      if(!src){
+        var blob=await _anxBaixarFirestore(ft);
+        src=await new Promise(function(res){ var fr=new FileReader(); fr.onload=function(){res(String(fr.result));}; fr.readAsDataURL(blob); });
+      }
+      fotos.push({src:src, cat:ft.cat||'', legenda:ft.legenda||''});
+    }catch(e){ console.warn('foto no PDF:',e); }
+  }
+  var secoes=VT_FORM_SECOES.map(function(sec){
+    var linhas=sec.campos.map(function(c){
+      var txt=_vtRelValorTexto(c,_vtRelRascunho[c.k]);
+      return '<tr><th>'+eh(c.r)+'</th><td>'+(txt?eh(txt):'<span class="vazio">—</span>')+'</td></tr>';
+    }).join('');
+    return '<h2>'+eh(sec.t)+'</h2><table>'+linhas+'</table>';
+  }).join('');
+  var cab='<table class="cab">'
+    +'<tr><th>Cliente</th><td>'+eh(vt.cliente||'')+'</td><th>Orçamento</th><td>'+eh(vt.orcNum||'')+'</td></tr>'
+    +'<tr><th>Evento</th><td>'+eh(vt.evento||'')+'</td><th>Visita</th><td>'+eh(_vtDataBR(vt.quando))+'</td></tr>'
+    +'<tr><th>Responsável técnico</th><td>'+eh(vt.responsavelNome||'')+'</td><th>Contato no local</th><td>'+eh(vt.contato||'')+(vt.contatoTel?' · '+eh(vt.contatoTel):'')+'</td></tr>'
+    +'<tr><th>Endereço</th><td colspan="3">'+eh(vt.endereco||'')+'</td></tr></table>';
+  var blocoFotos=fotos.length
+    ? '<h2>Registro fotográfico</h2><div class="fotos">'+fotos.map(function(f){
+        return '<figure><img src="'+f.src+'"><figcaption>'+eh(f.cat)+(f.legenda?' — '+eh(f.legenda):'')+'</figcaption></figure>';
+      }).join('')+'</div>'
+    : '';
+  var rod='<div class="ass"><div><div class="linha"></div>Responsável técnico — Crazy Som</div>'
+    +'<div><div class="linha"></div>Contato no local (opcional)</div></div>';
+  var w=window.open('','_blank');
+  if(!w){ _vtFotoStatus('O navegador bloqueou a janela do PDF. Libere os pop-ups deste site.', true); return; }
+  w.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'
+    +'<title>Visita Tecnica - '+eh(vt.cliente||'')+'</title><style>'
+    +'@page{size:A4;margin:12mm}'
+    +'body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:10.5px;margin:0}'
+    +'h1{font-size:15px;margin:0 0 2px;text-transform:uppercase;letter-spacing:1px}'
+    +'.sub{font-size:9.5px;color:#666;margin-bottom:10px}'
+    +'h2{font-size:10.5px;text-transform:uppercase;letter-spacing:.8px;background:#222;color:#fff;padding:4px 7px;margin:12px 0 0;page-break-after:avoid}'
+    +'table{width:100%;border-collapse:collapse;margin-bottom:2px}'
+    +'th,td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}'
+    +'th{background:#f2f2f2;width:38%;font-size:9px;text-transform:uppercase;letter-spacing:.3px;font-weight:700}'
+    +'table.cab th{width:16%}'
+    +'tr{page-break-inside:avoid}'
+    +'.vazio{color:#aaa}'
+    +'.fotos{display:flex;flex-wrap:wrap;gap:7px;margin-top:6px}'
+    +'figure{margin:0;width:calc(33.33% - 5px);page-break-inside:avoid}'
+    +'figure img{width:100%;border:1px solid #bbb}'
+    +'figcaption{font-size:8px;color:#555;padding-top:2px}'
+    +'.ass{display:flex;gap:30px;margin-top:26px;page-break-inside:avoid}'
+    +'.ass>div{flex:1;font-size:9px;color:#555;text-align:center}'
+    +'.linha{border-top:1px solid #333;margin-bottom:3px}'
+    +'</style></head><body>'
+    +'<h1>Formulário de Visita Técnica</h1>'
+    +'<div class="sub">Crazy Som — levantamento de local para eventos · Som • Luz • LED • Palco • Estrutura • Operação</div>'
+    +cab+secoes+blocoFotos+rod
+    +'<script>window.onload=function(){setTimeout(function(){window.print();},350);};<\/script>'
+    +'</body></html>');
+  w.document.close();
+  _vtFotoStatus('PDF aberto em outra janela.');
 }
 
 var PRECOS_PADRAO=null;          // cópia intocada do que vem de fábrica
@@ -37816,6 +38531,8 @@ async function permSalvar(){
   if(libMontEl) _permissoes[cargo]['liberar-montagem']=libMontEl.checked;
   var vtSolEl=document.getElementById('perm-vt-solicitar');
   if(vtSolEl) _permissoes[cargo]['vt-solicitar']=vtSolEl.checked;
+  var vtRelEl=document.getElementById('perm-vt-relatorio');
+  if(vtRelEl) _permissoes[cargo]['vt-relatorio']=vtRelEl.checked;
   var inadEl=document.getElementById('perm-fin-inadimplente');
   if(inadEl) _permissoes[cargo]['fin-inadimplente']=inadEl.checked;
   var anxAddEl=document.getElementById('perm-anexar-arquivo');
@@ -38099,6 +38816,10 @@ function permRenderizar(){
     +'<input type="checkbox" id="perm-vt-solicitar"'+(perm['vt-solicitar']===true?' checked':'')+' style="width:14px;height:14px;cursor:pointer"> 🔎 Pode Solicitar Visita Técnica'
     +'</label>'
     +'<div style="font-size:10px;color:var(--text-muted);margin-top:4px;margin-left:22px">Permite pedir a visita técnica de um orçamento, escolher quem vai e marcar a data — o compromisso entra na Agenda de Eventos e na agenda da empresa no Google. Também permite reagendar e cancelar (o cancelamento guarda o motivo e fica no histórico). Vem DESMARCADA por padrão. Gerência, Diretoria e Administradores já podem sempre.</div>'
+    +'<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:11px;color:#f9a825;font-weight:800;text-transform:uppercase;margin-top:9px">'
+    +'<input type="checkbox" id="perm-vt-relatorio"'+(perm['vt-relatorio']===true?' checked':'')+' style="width:14px;height:14px;cursor:pointer"> 📝 Pode Preencher o Relatório da Visita'
+    +'</label>'
+    +'<div style="font-size:10px;color:var(--text-muted);margin-top:4px;margin-left:22px">Permite abrir o formulário de visita técnica, preencher os campos, anexar as fotos e concluir o relatório. Técnicos já podem sempre (é o trabalho deles), assim como quem pode solicitar a visita, a Gerência, a Diretoria e os Administradores. Vem DESMARCADA por padrão.</div>'
     +'</div>'
     +'<div style="background:#1a1206;border:1px solid #ef6c00;border-radius:6px;padding:10px 12px;margin-bottom:10px">'
     +'<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:11px;color:#ffb74d;font-weight:800;text-transform:uppercase">'
