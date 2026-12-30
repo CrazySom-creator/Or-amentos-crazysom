@@ -13496,6 +13496,41 @@ async function _driveCarregarDados(id,nome,somenteLeitura){
 }
 var PODE_EXCLUIR=['gerente','diretor']; // adm genérico NÃO pode — só Fabiano pelo ID
 
+/* Exclusão direta — o caminho de quem tem permissão, e agora também o de
+   qualquer um que esteja apagando um RASCUNHO.                           */
+async function _driveExcluirDireto(id, nome){
+  driveStatus('⏳ Excluindo...','');
+  try{
+    var r=await fetch(SCRIPT_URL+'?action=delete&id='+id);
+    var d=await r.json();
+    if(!d.ok)throw new Error(d.erro);
+    if(driveIdAtual===id){driveIdAtual=null;driveNumAtual=null;}
+    excluídosHist.unshift({
+      id:id, nome:nome,
+      excluidoPor:usuarioAtual?usuarioAtual.nome:'—',
+      cargo:usuarioAtual?(NIVEIS[usuarioAtual.nivel]||usuarioAtual.nivel):'—',
+      data:new Date().toLocaleString('pt-BR')
+    });
+    solExclusao=solExclusao.filter(function(s){return s.id!==id;});
+    driveStatus('🗑️ Excluído — salvando histórico...','');
+    renderExcluidosHist();
+    await salvarExcluidosDrive();
+    driveStatus('🗑️ Excluído com sucesso','ok');_homeInvalidarCacheBusca();
+    driveListar();
+    return true;
+  }catch(e){ driveStatus('Erro: '+e.message,'err'); return false; }
+}
+
+/* Em que status de aprovação está o orçamento, sem ir ao servidor. Devolve
+   '' quando não dá para saber daqui — aí vale a leitura do arquivo.      */
+function _driveStatusConhecido(id){
+  try{
+    if(driveIdAtual===id && typeof aprovStatus!=='undefined') return aprovStatus||'';
+    var c=(typeof _driveCacheGet==='function')?_driveCacheGet(id):null;
+    return (c&&c.st)||'';
+  }catch(e){ return ''; }
+}
+
 async function driveDeletar(id,nome){
   if(!usuarioAtual)return;
   var nivel=usuarioAtual.nivel;
@@ -13504,65 +13539,72 @@ async function driveDeletar(id,nome){
   var temPermissao=PODE_EXCLUIR.includes(nivel)||isFabiano;
   if(temPermissao){
     if(!confirm('Excluir "'+nome+'"? Esta ação não pode ser desfeita.'))return;
-    driveStatus('⏳ Excluindo...','');
-    try{
-      var r=await fetch(SCRIPT_URL+'?action=delete&id='+id);
-      var d=await r.json();
-      if(!d.ok)throw new Error(d.erro);
-      if(driveIdAtual===id){driveIdAtual=null;driveNumAtual=null;}
-      // Registrar no histórico de excluídos
-      excluídosHist.unshift({
-        id:id, nome:nome,
-        excluidoPor:usuarioAtual?usuarioAtual.nome:'—',
-        cargo:usuarioAtual?(NIVEIS[usuarioAtual.nivel]||usuarioAtual.nivel):'—',
-        data:new Date().toLocaleString('pt-BR')
-      });
-      // Remover da fila de solicitações pendentes
-      solExclusao=solExclusao.filter(function(s){return s.id!==id;});
-      driveStatus('🗑️ Excluído — salvando histórico...','');
-      renderExcluidosHist();
-      await salvarExcluidosDrive();
-      driveStatus('🗑️ Excluído com sucesso','ok');_homeInvalidarCacheBusca();
-      driveListar();
-    }catch(e){driveStatus('Erro: '+e.message,'err');}
-  } else {
-    // Sem permissão: criar solicitação gravada DENTRO do próprio orçamento no Drive
-    if(solExclusao.some(function(s){return s.id===id&&s.status==='pendente';})){
-      alert('⚠️ Já existe uma solicitação de exclusão pendente para este orçamento.');
-      return;
-    }
-    if(!confirm('Você não tem permissão para excluir diretamente.\n\nDeseja enviar uma solicitação de exclusão para aprovação do gerente?'))return;
-    driveStatus('⏳ Enviando solicitação...','');
-    try{
-      // 1. Carregar o orçamento atual do Drive
-      var rLoad=await fetch(SCRIPT_URL+'?action=load&id='+id);
-      var dLoad=await rLoad.json();
-      if(!dLoad.ok) throw new Error('Não foi possível carregar o orçamento: '+(dLoad.erro||''));
-      var dadosOrc=dLoad.dados||{};
-      // 2. Adicionar a solicitação de exclusão dentro dos dados do orçamento
-      dadosOrc.solExclusao={
-        status:'pendente',
-        solicitante:usuarioAtual.nome,
-        cargo:NIVEIS[usuarioAtual.nivel]||usuarioAtual.nivel,
-        data:new Date().toLocaleString('pt-BR')
-      };
-      // 3. Re-salvar o orçamento com a solicitação embutida
-      var numOrc=dadosOrc.form&&dadosOrc.form['f-num']?dadosOrc.form['f-num']:'SN';
-      var cliOrc=dadosOrc.form&&dadosOrc.form['f-cliente']?dadosOrc.form['f-cliente']:'SemCliente';
-      var dtOrc=dadosOrc.form&&dadosOrc.form['f-data']?dadosOrc.form['f-data']:new Date().toISOString().split('T')[0];
-      var rSave=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'save',id:id,numero:numOrc,cliente:cliOrc,data:dtOrc,dados:dadosOrc})});
-      var dSave=await rSave.json();
-      if(!dSave.ok) throw new Error('Não foi possível salvar a solicitação: '+(dSave.erro||''));
-      // 4. Atualizar memória local
-      solExclusao.push({id:id,nome:nome,solicitante:usuarioAtual.nome,cargo:NIVEIS[usuarioAtual.nivel]||usuarioAtual.nivel,data:new Date().toLocaleString('pt-BR'),status:'pendente'});
-      atualizarBadgeExclusoes();
-      driveStatus('📤 Solicitação enviada para aprovação','ok');
-      driveListar();
-      alert('✅ Solicitação enviada! O gerente/diretor verá em "📋 Aprovações → 🗑️ Exclusões".');
-    }catch(e){
-      driveStatus('⚠️ Falha: '+e.message,'err');
-      alert('⚠️ Erro ao enviar solicitação:\n\n'+e.message+'\n\nTente novamente ou avise o Fabiano.');
-    }
+    await _driveExcluirDireto(id,nome);
+    return;
+  }
+
+  if(solExclusao.some(function(s){return s.id===id&&s.status==='pendente';})){
+    alert('⚠️ Já existe uma solicitação de exclusão pendente para este orçamento.');
+    return;
+  }
+
+  /* RASCUNHO NÃO PEDE APROVAÇÃO (pedido do Fabiano, 30/dez/2026).
+     A aprovação existe para proteger orçamento que já saiu da mesa do
+     consultor: foi analisado, aprovado, virou proposta para o cliente.
+     Rascunho é papel de rascunho — exigir gerente para apagar um enchia a
+     fila de Exclusões de coisa que ninguém precisava ler (29 pendentes na
+     tela dele) e, de quebra, escondia no meio delas as que importam.
+
+     O status vem do arquivo, não do cache da lista: apagar sem aprovação
+     por causa de um cache velho seria o erro caro aqui. */
+  driveStatus('⏳ Conferindo o status do orçamento...','');
+  var dadosOrc=null, stReal=_driveStatusConhecido(id);
+  try{
+    var rLoad=await fetch(SCRIPT_URL+'?action=load&id='+id);
+    var dLoad=await rLoad.json();
+    if(!dLoad.ok) throw new Error('Não foi possível carregar o orçamento: '+(dLoad.erro||''));
+    dadosOrc=dLoad.dados||{};
+    stReal=dadosOrc.aprovStatus||'rascunho';
+  }catch(e){
+    driveStatus('⚠️ Falha: '+e.message,'err');
+    alert('⚠️ Não consegui conferir o orçamento antes de excluir:\n\n'+e.message+'\n\nTente novamente.');
+    return;
+  }
+
+  if(stReal==='rascunho'){
+    driveStatus('','');
+    if(!confirm('Excluir o rascunho "'+nome+'"?\n\nRascunho não precisa de aprovação. Esta ação não pode ser desfeita.')) return;
+    await _driveExcluirDireto(id,nome);
+    return;
+  }
+
+  // Sem permissão e já fora do rascunho: segue a aprovação.
+  driveStatus('','');
+  var _rotSt=(typeof HOME_BUSCA_SI_LBL!=='undefined' && HOME_BUSCA_SI_LBL[stReal])?HOME_BUSCA_SI_LBL[stReal]:stReal;
+  if(!confirm('Este orçamento está em "'+_rotSt+'" e não é mais um rascunho.\n\n'
+    +'Você não tem permissão para excluí-lo diretamente. Deseja enviar uma solicitação de exclusão para aprovação do gerente?'))return;
+  driveStatus('⏳ Enviando solicitação...','');
+  try{
+    dadosOrc.solExclusao={
+      status:'pendente',
+      solicitante:usuarioAtual.nome,
+      cargo:NIVEIS[usuarioAtual.nivel]||usuarioAtual.nivel,
+      data:new Date().toLocaleString('pt-BR')
+    };
+    var numOrc=dadosOrc.form&&dadosOrc.form['f-num']?dadosOrc.form['f-num']:'SN';
+    var cliOrc=dadosOrc.form&&dadosOrc.form['f-cliente']?dadosOrc.form['f-cliente']:'SemCliente';
+    var dtOrc=dadosOrc.form&&dadosOrc.form['f-data']?dadosOrc.form['f-data']:new Date().toISOString().split('T')[0];
+    var rSave=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'save',id:id,numero:numOrc,cliente:cliOrc,data:dtOrc,dados:dadosOrc})});
+    var dSave=await rSave.json();
+    if(!dSave.ok) throw new Error('Não foi possível salvar a solicitação: '+(dSave.erro||''));
+    solExclusao.push({id:id,nome:nome,solicitante:usuarioAtual.nome,cargo:NIVEIS[usuarioAtual.nivel]||usuarioAtual.nivel,data:new Date().toLocaleString('pt-BR'),status:'pendente'});
+    atualizarBadgeExclusoes();
+    driveStatus('📤 Solicitação enviada para aprovação','ok');
+    driveListar();
+    alert('✅ Solicitação enviada! O gerente/diretor verá em "📋 Aprovações → 🗑️ Exclusões".');
+  }catch(e){
+    driveStatus('⚠️ Falha: '+e.message,'err');
+    alert('⚠️ Erro ao enviar solicitação:\n\n'+e.message+'\n\nTente novamente ou avise o Fabiano.');
   }
 }
 
@@ -43524,6 +43566,35 @@ async function salvarExcluidosDrive(){
   }catch(e){console.warn('salvarExcluidosDrive:',e);}
 }
 
+/* Aprovação em lote das exclusões (pedido do Fabiano, 30/dez/2026).
+   Com 29 pendentes na fila, aprovar uma a uma — cada qual com a sua
+   confirmação — é trabalho que não acrescenta decisão nenhuma: ele já
+   olhou a lista. A caixa ao lado de cada pedido permite marcar o que vai
+   junto e resolver de uma vez, com UMA confirmação e um resumo no fim.  */
+var _exclSel={};
+
+function exclSelToggle(id, on){
+  if(on) _exclSel[id]=true; else delete _exclSel[id];
+  _exclAtualizarBarra();
+}
+function exclSelTodos(on){
+  solExclusao.filter(function(s){ return s.status==='pendente'; })
+    .forEach(function(s){ if(on) _exclSel[s.id]=true; else delete _exclSel[s.id]; });
+  renderExclusivoModal();
+}
+function _exclSelecionadas(){
+  return solExclusao.filter(function(s){ return s.status==='pendente' && _exclSel[s.id]; });
+}
+function _exclAtualizarBarra(){
+  var n=_exclSelecionadas().length;
+  var el=document.getElementById('excl-lote-n');
+  if(el) el.textContent=n;
+  ['excl-btn-aprovar','excl-btn-rejeitar'].forEach(function(id){
+    var b=document.getElementById(id);
+    if(b){ b.disabled=!n; b.style.opacity=n?'1':'.45'; b.style.cursor=n?'pointer':'not-allowed'; }
+  });
+}
+
 function renderExclusivoModal(){
   var lista=document.getElementById('aprov-lista');
   if(!lista)return;
@@ -43531,8 +43602,11 @@ function renderExclusivoModal(){
   var isFabiano=usuarioAtual&&usuarioAtual.id==='fabiano.santos@crazysom.com.br';
   var podever=PODE_EXCLUIR.includes(nivel)||isFabiano;
   var pendentes=solExclusao.filter(function(s){return s.status==='pendente';});
-  var aprovadas=solExclusao.filter(function(s){return s.status==='aprovado';});
-  var rejeitadas=solExclusao.filter(function(s){return s.status==='rejeitado';});
+
+  // Seleção de pedido que já saiu da fila não pode sobreviver.
+  Object.keys(_exclSel).forEach(function(id){
+    if(!pendentes.some(function(s){ return s.id===id; })) delete _exclSel[id];
+  });
 
   if(!solExclusao.length){
     lista.innerHTML='<div style="text-align:center;padding:30px;color:var(--text-muted);font-size:12px">Nenhuma solicitação de exclusão registrada.</div>';
@@ -43552,13 +43626,20 @@ function renderExclusivoModal(){
     } else if(isPend&&!podever){
       btns='<div style="margin-top:6px;font-size:10px;color:var(--text-muted);font-style:italic">Aguardando aprovação de gerente, diretor ou Fabiano</div>';
     }
+    var caixa=(isPend&&podever)
+      ? '<label style="display:flex;align-items:center;margin:0 10px 0 0;cursor:pointer" title="Marcar para aprovar ou rejeitar em lote">'
+        +'<input type="checkbox" '+(_exclSel[s.id]?'checked ':'')
+        +'onchange="exclSelToggle(\''+eh(s.id)+'\',this.checked)" style="width:auto;margin:0;cursor:pointer"></label>'
+      : '';
     return '<div style="background:var(--surface-3);border:1px solid var(--border);border-left:3px solid '+corSt+';border-radius:5px;padding:10px 13px;margin-bottom:8px">'
       +'<div style="display:flex;justify-content:space-between;align-items:flex-start">'
-      +'<div>'
+      +'<div style="display:flex;align-items:flex-start;flex:1;min-width:0">'
+      +caixa
+      +'<div style="min-width:0">'
       +'<div style="font-size:12px;color:var(--text);font-weight:700;margin-bottom:3px">📄 '+eh(s.nome)+'</div>'
       +'<div style="font-size:10px;color:var(--text-muted)">Solicitado por: <b style="color:var(--text-dim)">'+eh(s.solicitante)+'</b> ('+eh(s.cargo)+') · '+eh(s.data)+'</div>'
       +(s.aprovadoPor?'<div style="font-size:10px;color:var(--text-muted);margin-top:2px">'+lblSt+' por: <b style="color:var(--text-dim)">'+eh(s.aprovadoPor)+'</b> · '+eh(s.dataAcao)+'</div>':'')
-      +'</div>'
+      +'</div></div>'
       +'<span style="padding:3px 9px;border-radius:10px;font-size:9px;font-weight:800;background:'+corSt+'22;color:'+corSt+';border:1px solid '+corSt+'">'+lblSt+'</span>'
       +'</div>'
       +btns
@@ -43568,18 +43649,30 @@ function renderExclusivoModal(){
   var html='';
   if(pendentes.length){
     html+='<div style="font-size:10px;color:#e65100;font-weight:800;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">⏳ Pendentes ('+pendentes.length+')</div>';
+    if(podever){
+      html+='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:8px 11px;margin-bottom:10px">'
+        +'<label style="display:flex;align-items:center;gap:6px;margin:0;font-size:11px;color:var(--text-dim);text-transform:none;font-weight:400;cursor:pointer">'
+          +'<input type="checkbox" onchange="exclSelTodos(this.checked)" '
+          +(pendentes.length && pendentes.every(function(s){return _exclSel[s.id];})?'checked ':'')
+          +'style="width:auto;margin:0;cursor:pointer"> Marcar todos</label>'
+        +'<span style="font-size:11px;color:var(--text-dim)"><b id="excl-lote-n">0</b> selecionado(s)</span>'
+        +'<span style="flex:1"></span>'
+        +'<button id="excl-btn-aprovar" onclick="exclAprovarLote()" style="padding:6px 14px;background:var(--R);color:#fff;border:none;border-radius:4px;font-size:11px;font-weight:700">🗑️ Aprovar selecionados</button>'
+        +'<button id="excl-btn-rejeitar" onclick="exclRejeitarLote()" style="padding:6px 12px;background:var(--surface-3);color:var(--text);border:none;border-radius:4px;font-size:11px">✕ Rejeitar selecionados</button>'
+        +'</div>';
+    }
     pendentes.forEach(function(s){var idx=solExclusao.indexOf(s);html+=cardExclModal(s,idx);});
   }
   lista.innerHTML=html||'<div style="text-align:center;padding:20px;color:var(--text-dim);font-size:12px">✅ Nenhuma solicitação pendente.</div>';
+  _exclAtualizarBarra();
 }
 
-async function aprovarExclusaoModal(idx){
-  var sol=solExclusao[idx];
-  if(!sol)return;
-  if(!confirm('Confirmar exclusão de "'+sol.nome+'"? Esta ação não pode ser desfeita.'))return;
-  driveStatus('⏳ Excluindo...','');
+/* Um pedido, do começo ao fim. É o mesmo caminho da aprovação avulsa e da
+   em lote — ter dois seria ter duas chances de divergir.                 */
+async function _exclAprovarUm(sol){
   try{
-    // 1. Primeiro limpar o campo solExclusao do arquivo (proteção caso o delete falhe)
+    // Limpa a marca dentro do arquivo ANTES de apagar: se o delete falhar,
+    // o orçamento não fica preso numa solicitação que já foi decidida.
     try{
       var rL=await fetch(SCRIPT_URL+'?action=load&id='+sol.id);
       var dL=await rL.json();
@@ -43592,22 +43685,86 @@ async function aprovarExclusaoModal(idx){
         await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'save',id:sol.id,numero:numL,cliente:cliL,data:dtL,dados:dadosL})});
       }
     }catch(e2){}
-    // 2. Deletar o arquivo
     var r=await fetch(SCRIPT_URL+'?action=delete&id='+sol.id);
     var d=await r.json();
     if(!d.ok)throw new Error(d.erro);
     if(driveIdAtual===sol.id){driveIdAtual=null;driveNumAtual=null;}
     excluídosHist.unshift({id:sol.id,nome:sol.nome,excluidoPor:usuarioAtual.nome,cargo:NIVEIS[usuarioAtual.nivel]||usuarioAtual.nivel,solicitante:sol.solicitante,data:new Date().toLocaleString('pt-BR')});
-    solExclusao.splice(idx,1);
-    await salvarExcluidosDrive();
-    driveStatus('🗑️ Exclusão aprovada','ok');
-    atualizarBadgeExclusoes();
-    renderExclusivoModal();
-    renderAdmExclusoes();
-    await driveListar();
-    // Recarregar lista de aprovações para refletir a exclusão aprovada
-    carregarListaAprov(abaAprovAtual);
-  }catch(e){driveStatus('Erro: '+e.message,'err');}
+    var ix=solExclusao.indexOf(sol);
+    if(ix>=0) solExclusao.splice(ix,1);
+    delete _exclSel[sol.id];
+    return {ok:true};
+  }catch(e){ return {ok:false, erro:e.message||String(e)}; }
+}
+
+async function _exclRejeitarUm(sol){
+  try{
+    var r=await fetch(SCRIPT_URL+'?action=load&id='+sol.id);
+    var d=await r.json();
+    if(d.ok&&d.dados){
+      var dados=d.dados;
+      dados.solExclusao=null;
+      var numOrc=dados.form&&dados.form['f-num']?dados.form['f-num']:'SN';
+      var cliOrc=dados.form&&dados.form['f-cliente']?dados.form['f-cliente']:'SemCliente';
+      var dtOrc=dados.form&&dados.form['f-data']?dados.form['f-data']:new Date().toISOString().split('T')[0];
+      await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'save',id:sol.id,numero:numOrc,cliente:cliOrc,data:dtOrc,dados:dados})});
+    }
+    var ix=solExclusao.indexOf(sol);
+    if(ix>=0) solExclusao.splice(ix,1);
+    delete _exclSel[sol.id];
+    return {ok:true};
+  }catch(e){ return {ok:false, erro:e.message||String(e)}; }
+}
+
+async function _exclLote(acao){
+  var sels=_exclSelecionadas();
+  if(!sels.length){ alert('Marque pelo menos uma solicitação.'); return; }
+  var ehAprovar=(acao==='aprovar');
+  var msg=ehAprovar
+    ? 'Excluir '+sels.length+' orçamento(s)?\n\n'+sels.slice(0,8).map(function(s){return '• '+s.nome;}).join('\n')
+      +(sels.length>8?'\n• … e mais '+(sels.length-8):'')+'\n\nEsta ação não pode ser desfeita.'
+    : 'Rejeitar '+sels.length+' solicitação(ões) de exclusão?\n\nOs orçamentos continuam no sistema.';
+  if(!confirm(msg)) return;
+
+  var ok=0, falhas=[];
+  for(var i=0;i<sels.length;i++){
+    driveStatus('⏳ '+(ehAprovar?'Excluindo':'Rejeitando')+' '+(i+1)+' de '+sels.length+'...','');
+    var r=ehAprovar ? await _exclAprovarUm(sels[i]) : await _exclRejeitarUm(sels[i]);
+    if(r.ok) ok++; else falhas.push(sels[i].nome+' — '+r.erro);
+  }
+  await salvarExcluidosDrive();
+  atualizarBadgeExclusoes();
+  renderExcluidosHist();
+  renderExclusivoModal();
+  renderAdmExclusoes();
+  await driveListar();
+  if(typeof carregarListaAprov==='function') carregarListaAprov(abaAprovAtual);
+  driveStatus((ehAprovar?'🗑️ ':'✅ ')+ok+' de '+sels.length+' '+(ehAprovar?'excluído(s)':'rejeitada(s)'), falhas.length?'err':'ok');
+  if(falhas.length){
+    alert('⚠️ '+falhas.length+' não deu(ram) certo:\n\n'+falhas.slice(0,10).join('\n')
+      +(falhas.length>10?'\n… e mais '+(falhas.length-10):'')
+      +'\n\nOs demais ('+ok+') foram resolvidos. Tente de novo os que falharam.');
+  }
+}
+
+function exclAprovarLote(){ return _exclLote('aprovar'); }
+function exclRejeitarLote(){ return _exclLote('rejeitar'); }
+
+async function aprovarExclusaoModal(idx){
+  var sol=solExclusao[idx];
+  if(!sol)return;
+  if(!confirm('Confirmar exclusão de "'+sol.nome+'"? Esta ação não pode ser desfeita.'))return;
+  driveStatus('⏳ Excluindo...','');
+  var r=await _exclAprovarUm(sol);
+  if(!r.ok){ driveStatus('Erro: '+r.erro,'err'); return; }
+  await salvarExcluidosDrive();
+  driveStatus('🗑️ Exclusão aprovada','ok');
+  atualizarBadgeExclusoes();
+  renderExcluidosHist();
+  renderExclusivoModal();
+  renderAdmExclusoes();
+  await driveListar();
+  carregarListaAprov(abaAprovAtual);
 }
 
 async function rejeitarExclusaoModal(idx){
@@ -43615,25 +43772,13 @@ async function rejeitarExclusaoModal(idx){
   if(!sol)return;
   if(!confirm('Rejeitar solicitação de exclusão de "'+sol.nome+'"?'))return;
   driveStatus('⏳ Rejeitando...','');
-  try{
-    // Carregar o orçamento e remover a marcação de solExclusao
-    var r=await fetch(SCRIPT_URL+'?action=load&id='+sol.id);
-    var d=await r.json();
-    if(d.ok&&d.dados){
-      var dados=d.dados;
-      dados.solExclusao = null;
-      var numOrc=dados.form&&dados.form['f-num']?dados.form['f-num']:'SN';
-      var cliOrc=dados.form&&dados.form['f-cliente']?dados.form['f-cliente']:'SemCliente';
-      var dtOrc=dados.form&&dados.form['f-data']?dados.form['f-data']:new Date().toISOString().split('T')[0];
-      await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'save',id:sol.id,numero:numOrc,cliente:cliOrc,data:dtOrc,dados:dados})});
-    }
-    solExclusao.splice(idx,1);
-    atualizarBadgeExclusoes();
-    renderExclusivoModal();
-    renderAdmExclusoes();
-    driveListar();
-    driveStatus('✅ Solicitação rejeitada','ok');
-  }catch(e){driveStatus('Erro ao rejeitar: '+e.message,'err');}
+  var r=await _exclRejeitarUm(sol);
+  if(!r.ok){ driveStatus('Erro ao rejeitar: '+r.erro,'err'); return; }
+  atualizarBadgeExclusoes();
+  renderExclusivoModal();
+  renderAdmExclusoes();
+  driveListar();
+  driveStatus('✅ Solicitação rejeitada','ok');
 }
 
 
