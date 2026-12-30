@@ -14858,9 +14858,17 @@ function homeAbrirBusca(){
   try{ _homeBuscaPopularConsultores(); }catch(e){ console.warn('[Busca] consultores:', e&&e.message); }
   // Carregar lista do Drive se ainda não carregada
   if(!_homeBuscaCarregada) homeCarregarBusca();
+  // Reabrir limpa texto E filtros: deixar um filtro marcado de uma busca
+  // anterior, com a lista inteira na tela, é a mesma mentira por outro
+  // caminho.
+  var _fs=document.getElementById('home-busca-filtro-st');
+  var _fc=document.getElementById('home-busca-filtro-cons');
+  if(_fs) _fs.value='';
+  if(_fc) _fc.value='';
   setTimeout(function(){
     var inp = document.getElementById('home-busca-input');
     if(inp){ inp.focus(); inp.value=''; }
+    if(_homeBuscaCarregada) homeFiltrarBusca('');
     panel.scrollIntoView({behavior:'smooth', block:'nearest'});
   }, 100);
 }
@@ -14884,6 +14892,17 @@ async function homeCarregarBusca(){
       return !INTERNOS.some(function(n){ return x.nome&&x.nome.indexOf(n)>=0; });
     });
     _homeBuscaCarregada = true;
+    /* O filtro escolhido ENQUANTO a lista do Drive ainda carregava precisa
+       valer quando ela chega. Antes não valia: homeFiltrarBusca sai na
+       primeira linha enquanto _homeBuscaCarregada é falso, e aqui a lista
+       era desenhada inteira por cima. O resultado era a tela mostrando
+       "Rascunho" no filtro e uma lista de Aprovados embaixo — com o texto
+       "Digite para filtrar", que era a pista de que nada tinha sido
+       filtrado. */
+    var _bq=(document.getElementById('home-busca-input')||{}).value||'';
+    var _bst=(document.getElementById('home-busca-filtro-st')||{}).value||'';
+    var _bcons=(document.getElementById('home-busca-filtro-cons')||{}).value||'';
+    if(_bq.trim() || _bst || _bcons){ homeFiltrarBusca(_bq.trim()); return; }
     if(st) st.textContent = _homeBuscaCache.length+' orçamentos encontrados. Digite para filtrar.';
     homeRenderBusca(_homeBuscaCache);
   }catch(e){
@@ -14923,7 +14942,13 @@ function _homeBuscaConsultorDe(x){
 }
 
 function homeFiltrarBusca(q){
-  if(!_homeBuscaCarregada) return;
+  if(!_homeBuscaCarregada){
+    // A lista do Drive ainda está vindo. Avisa que o filtro foi anotado —
+    // ele é aplicado sozinho quando ela chegar.
+    var _stAg=document.getElementById('home-busca-status');
+    if(_stAg) _stAg.textContent='⏳ Carregando orçamentos do Drive — o filtro será aplicado quando terminar...';
+    return;
+  }
   var st = document.getElementById('home-busca-status');
   q = (q||'').toLowerCase().trim();
   var filtroSt = (document.getElementById('home-busca-filtro-st')||{}).value||'';
