@@ -9621,6 +9621,14 @@ function _vtDescricaoGoogle(vt){
 async function vtEnviarAgenda(orcId, vtId, comPopup){
   var vt=vtPorId(orcId, vtId);
   if(!vt) return {ok:false};
+  // A configuração do Google Agenda é lida do banco sob demanda — é o que
+  // todo envio faz antes de olhar para ela. Sem esta espera, a VT lia
+  // clientId/calendarId ainda vazios e acusava "integração não
+  // configurada" mesmo com tudo configurado.
+  if(typeof _gaConfigCarregada!=='undefined' && !_gaConfigCarregada
+     && typeof googleAgendaCarregarConfig==='function'){
+    try{ await googleAgendaCarregarConfig(); }catch(e){}
+  }
   var cfg=(typeof GOOGLE_AGENDA_CONFIG!=='undefined'&&GOOGLE_AGENDA_CONFIG)||{};
   var registrar=async function(erro, ids){
     vt.gaErro=erro||'';
@@ -9631,7 +9639,9 @@ async function vtEnviarAgenda(orcId, vtId, comPopup){
     if(driveIdAtual===orcId) _vtRenderPainel(orcId);
   };
   if(!cfg.clientId||!cfg.calendarId){
-    await registrar('integração com o Google Agenda não configurada (Admin › Google Agenda)');
+    await registrar(!cfg.clientId
+      ? 'o ID do cliente do Google ainda não foi preenchido em Admin › Google Agenda'
+      : 'o calendário da empresa ainda não foi escolhido em Admin › Google Agenda');
     return {ok:false};
   }
   var token;
@@ -9661,11 +9671,18 @@ async function vtEnviarAgenda(orcId, vtId, comPopup){
 // Botão do painel quando o envio automático não deu (sessão sem autorização).
 async function vtEnviarAgendaManual(vtId){
   var orcId=driveIdAtual||'';
+  _toastMostrar('⏳ Enviando a visita para a agenda da empresa...','',4000);
   var r=await vtEnviarAgenda(orcId, vtId, true);
-  _toastMostrar(r.ok?'🗓️ Visita técnica na agenda da empresa.':'Não consegui enviar para o Google Agenda — veja o aviso no painel.', r.ok?'ok':'', 6000);
+  if(r.ok){ _toastMostrar('🗓️ Visita técnica na agenda da empresa.','ok',6000); return; }
+  var vt=vtPorId(orcId, vtId);
+  _toastMostrar('Não consegui enviar: '+(((vt&&vt.gaErro)||'veja o aviso no painel')),'',9000);
 }
 
 async function vtRemoverDaAgenda(orcId, vtId){
+  if(typeof _gaConfigCarregada!=='undefined' && !_gaConfigCarregada
+     && typeof googleAgendaCarregarConfig==='function'){
+    try{ await googleAgendaCarregarConfig(); }catch(e){}
+  }
   var vt=vtPorId(orcId, vtId);
   var evId=vt&&vt.googleAgenda&&vt.googleAgenda.vtEventId;
   var itens=vtDoOrcamento(orcId);
