@@ -2854,6 +2854,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
           <option value="montagem">🔧 Montagem</option>
           <option value="evento">🎪 Evento</option>
           <option value="desmontagem">📦 Desmontagem</option>
+          <option value="vt">🔎 Visita Técnica</option>
         </select>
       </div>
       <div><label>Mostrar</label>
@@ -3094,6 +3095,37 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       <div class="rel-tab" id="abc-tab-conf" onclick="abcAba('conf')" title="Confere o que a curva soma contra o faturamento oficial da Base Histórica, mês a mês">🔎 Conferência</div>
     </div>
     <div id="abc-detalhe"></div>
+  </div>
+</div>
+
+<div class="ov" id="vt-sol-ov">
+  <div class="modal-box" style="max-width:620px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+      <h2 style="margin:0;font-size:15px" id="vt-sol-titulo">🔎 Solicitar Visita Técnica</h2>
+      <button class="btn btn-o btn-sm" onclick="vtSolFechar()">✕</button>
+    </div>
+    <p class="sub" id="vt-sol-sub" style="margin:0 0 12px"></p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
+      <div><label>Responsável pela visita</label>
+        <select id="vt-sol-resp" style="font-size:12px;padding:7px 9px"></select></div>
+      <div><label>Data e hora</label>
+        <input type="datetime-local" id="vt-sol-quando" style="font-size:12px;padding:7px 9px"></div>
+    </div>
+    <div style="margin-top:10px"><label>Endereço do local</label>
+      <input id="vt-sol-end" placeholder="Rua, nº, bairro, cidade" style="font-size:12px;padding:7px 9px"></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:10px">
+      <div><label>Contato no local</label>
+        <input id="vt-sol-contato" placeholder="Nome de quem recebe" style="font-size:12px;padding:7px 9px"></div>
+      <div><label>Telefone do contato</label>
+        <input id="vt-sol-tel" placeholder="(51) 99999-9999" style="font-size:12px;padding:7px 9px"></div>
+    </div>
+    <div style="margin-top:10px"><label>O que conferir na visita</label>
+      <textarea id="vt-sol-obs" placeholder="Ex.: confirmar altura do pé-direito do salão, acesso de carga pelos fundos, ponto de energia trifásico" style="width:100%;height:72px;padding:8px 10px;border:1px solid var(--border);border-radius:4px;font-size:12px;background:var(--input-bg);color:var(--text);resize:vertical"></textarea></div>
+    <div id="vt-sol-erro" style="font-size:11px;color:#ef5350;margin-top:8px"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap">
+      <button class="btn btn-o btn-sm" onclick="vtSolFechar()">Cancelar</button>
+      <button class="btn btn-r btn-sm" id="vt-sol-ok" onclick="vtSolConfirmar()">✅ Solicitar visita</button>
+    </div>
   </div>
 </div>
 
@@ -4097,6 +4129,10 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
     </div>
   </div>
 
+  <div class="com-panel" id="vt-panel" style="display:none">
+    <h4>🔎 Visita Técnica</h4>
+    <div id="vt-corpo"></div>
+  </div>
   <div class="com-panel" id="montagem-panel" style="display:none">
     <h4>🔧 Liberação de Montagem</h4>
     <div id="montagem-status-atual" style="margin-bottom:10px"></div>
@@ -9072,6 +9108,488 @@ function _lpNomeArquivo(L){
   return 'CrazySom_Precos_'+n+'_'+new Date().toISOString().split('T')[0]+'.pdf';
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+   VISITA TÉCNICA (VT)  — etapa 1: solicitar, agendar e acompanhar
+   ──────────────────────────────────────────────────────────────────────────
+   Pedido do Fabiano (30/dez/2026): "erros de VT geram dimensionamento
+   errado: montagem que precisava de mais pessoas/equipamento porque a
+   informação do local não veio correta."
+
+   A VT é um compromisso da EMPRESA, não da pessoa: entra na Agenda de
+   Eventos do sistema e no Google Agenda da Crazy Som, com responsável
+   nomeado — nunca na agenda particular de ninguém.
+
+   ONDE FICA GRAVADA
+   Um documento por orçamento, com todas as VTs dele dentro ({itens:[...]}).
+   Um documento por VT faria uma coleção crescer sem fim e exigiria índice;
+   um documento por orçamento cabe folgado e carrega numa leitura só.
+
+   As regras do Firestore liberam coleção por coleção, e coleção nova nasce
+   BLOQUEADA até alguém mexer no console — foi o que aconteceu com os anexos
+   ("o servidor recusou a gravação"). Por isso a mesma cascata de lá: tenta
+   'visitasTecnicas', depois 'anexos', depois 'config', e fica no primeiro
+   que as regras já permitem. O lugar usado fica gravado, então ler e
+   regravar sempre sabem onde procurar.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+var VT_LOCAIS=['visitasTecnicas','anexos','config'];
+var VT_CACHE={};        // orcamentoId → {col, itens:[...]}
+var _vtEditando=null;   // VT sendo solicitada/editada no modal
+var _vtOrcAtual='';     // orçamento do modal aberto
+
+var VT_STATUS={
+  solicitada:{rot:'Solicitada', cor:'#e65100', ico:'📋'},
+  agendada:  {rot:'Agendada',   cor:'#1565c0', ico:'📅'},
+  realizada: {rot:'Realizada',  cor:'#2e7d32', ico:'✅'},
+  cancelada: {rot:'Cancelada',  cor:'#9e9e9e', ico:'🚫'}
+};
+function _vtSI(st){ return VT_STATUS[st]||VT_STATUS.solicitada; }
+
+function _vtDocId(orcId){ return 'vt-'+String(orcId||'').replace(/[^\w-]/g,''); }
+
+async function vtCarregar(orcId){
+  if(!orcId) return {col:'', itens:[]};
+  if(VT_CACHE[orcId]) return VT_CACHE[orcId];
+  var achado={col:'', itens:[]};
+  for(var i=0;i<VT_LOCAIS.length;i++){
+    try{
+      var snap=await fbDb.collection(VT_LOCAIS[i]).doc(_vtDocId(orcId)).get();
+      if(snap.exists && snap.data()){
+        achado={col:VT_LOCAIS[i], itens:(snap.data().itens||[])};
+        break;
+      }
+    }catch(e){ /* coleção bloqueada pelas regras: tenta a próxima */ }
+  }
+  VT_CACHE[orcId]=achado;
+  return achado;
+}
+
+async function _vtGravar(orcId, itens){
+  var corpo={orcamentoId:orcId, itens:itens, atualizadoEm:new Date().toISOString(),
+             atualizadoPor:(usuarioAtual&&usuarioAtual.nome)||''};
+  var recusas=[];
+  var preferida=(VT_CACHE[orcId]&&VT_CACHE[orcId].col)||'';
+  var ordem=preferida?[preferida].concat(VT_LOCAIS.filter(function(c){return c!==preferida;})):VT_LOCAIS;
+  for(var i=0;i<ordem.length;i++){
+    try{
+      await fbDb.collection(ordem[i]).doc(_vtDocId(orcId)).set(corpo);
+      VT_CACHE[orcId]={col:ordem[i], itens:itens};
+      return {ok:true, col:ordem[i]};
+    }catch(e){ recusas.push(ordem[i]+': '+((e&&(e.code||e.message))||e)); }
+  }
+  return {ok:false, erro:recusas.join(' · ')};
+}
+
+// Todas as VTs de um orçamento, da mais recente para a mais antiga.
+function vtDoOrcamento(orcId){
+  var c=VT_CACHE[orcId];
+  return c?(c.itens||[]).slice().sort(function(a,b){
+    return String(b.criadaEm||'').localeCompare(String(a.criadaEm||''));
+  }):[];
+}
+
+/* A VT que VALE para o orçamento: a mais recente que não foi cancelada.
+   Cancelada não vale, mas também não some — cancelamento mantém histórico. */
+function vtAtivaDoOrcamento(orcId){
+  return vtDoOrcamento(orcId).filter(function(v){ return v.status!=='cancelada'; })[0]||null;
+}
+
+function vtPorId(orcId, vtId){
+  return vtDoOrcamento(orcId).filter(function(v){ return v.id===vtId; })[0]||null;
+}
+
+/* ── Quem pode o quê ──────────────────────────────────────────────────────
+   Mesmo molde de 'contrato-status' e 'liberar-montagem': Gerência, Diretoria
+   e Administrador sempre podem, e qualquer outro cargo só com a caixa
+   marcada em Admin › Permissões por Cargo.                                */
+function _vtPodeSolicitar(){
+  if(!usuarioAtual) return false;
+  if(typeof _modoLeitura!=='undefined' && _modoLeitura) return false;
+  if(['adm','gerente','diretor'].indexOf(usuarioAtual.nivel)>=0) return true;
+  var cargo=usuarioAtual.cargo||usuarioAtual.nivel;
+  return !!(cargo && _permissoes[cargo] && _permissoes[cargo]['vt-solicitar']===true);
+}
+
+// Quem pode ser responsável: usuários do sistema (conseguem preencher o
+// relatório) e a equipe da Logística (podem ir ao local). Nome normalizado
+// evita a mesma pessoa aparecer duas vezes.
+function _vtResponsaveis(){
+  var out=[], vistos={};
+  (USUARIOS||[]).forEach(function(u){
+    var k=_precoNorm(u.nome);
+    if(!k||vistos[k]) return;
+    vistos[k]=true;
+    out.push({id:u.id, nome:u.nome, login:true});
+  });
+  (typeof ESC_EQUIPE!=='undefined'?ESC_EQUIPE:[]).forEach(function(p){
+    if(p && p.ativo===false) return;
+    var k=_precoNorm(p&&p.nome);
+    if(!k||vistos[k]) return;
+    vistos[k]=true;
+    out.push({id:'eq:'+(p.id||k), nome:p.nome, login:false});
+  });
+  out.sort(function(a,b){ return a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'}); });
+  return out;
+}
+
+/* ── O painel no orçamento ─────────────────────────────────────────────── */
+
+function _vtDataBR(iso){
+  if(!iso) return '';
+  var p=String(iso).split('T');
+  var d=(p[0]||'').split('-');
+  if(d.length!==3) return iso;
+  return d[2]+'/'+d[1]+'/'+d[0]+(p[1]?(' às '+p[1].substring(0,5)):'');
+}
+
+function vtSelo(vt){
+  if(!vt) return '';
+  var si=_vtSI(vt.status);
+  return '<span style="display:inline-block;padding:3px 10px;border-radius:12px;background:'+si.cor+'22;'
+    +'color:'+si.cor+';border:1px solid '+si.cor+';font-size:10.5px;font-weight:800">'+si.ico+' VT '+si.rot+'</span>';
+}
+
+async function renderVTPanel(){
+  var panel=document.getElementById('vt-panel');
+  if(!panel) return;
+  var orcId=driveIdAtual||'';
+  // Sem orçamento salvo não há a que amarrar a visita.
+  if(!orcId){ panel.style.display='none'; return; }
+  panel.style.display='block';
+  var corpo=document.getElementById('vt-corpo');
+  if(!VT_CACHE[orcId]){
+    corpo.innerHTML='<div style="font-size:11px;color:var(--text-dim)">Carregando...</div>';
+    await vtCarregar(orcId);
+    if(driveIdAtual!==orcId) return;   // trocou de orçamento enquanto carregava
+  }
+  _vtRenderPainel(orcId);
+}
+
+function _vtRenderPainel(orcId){
+  var corpo=document.getElementById('vt-corpo');
+  if(!corpo) return;
+  var lista=vtDoOrcamento(orcId);
+  var ativa=vtAtivaDoOrcamento(orcId);
+  var pode=_vtPodeSolicitar();
+
+  var html='';
+  if(ativa){
+    var si=_vtSI(ativa.status);
+    html+='<div style="border:1px solid '+si.cor+';border-left:4px solid '+si.cor+';border-radius:6px;padding:9px 11px;background:'+si.cor+'11">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
+      +vtSelo(ativa)
+      +'<span style="font-size:11px;color:var(--text-dim)">'+eh(ativa.responsavelNome||'sem responsável')
+        +(ativa.quando?' · '+_vtDataBR(ativa.quando):'')+'</span>'
+      +'</div>'
+      +(ativa.endereco?'<div style="font-size:11px;color:var(--text-dim);margin-top:4px">📍 '+eh(ativa.endereco)+'</div>':'')
+      +(ativa.contato?'<div style="font-size:11px;color:var(--text-dim)">👤 '+eh(ativa.contato)+(ativa.contatoTel?' · '+eh(ativa.contatoTel):'')+'</div>':'')
+      +(ativa.obsSolicitacao?'<div style="font-size:11px;color:var(--text);margin-top:5px;white-space:pre-wrap">'+eh(ativa.obsSolicitacao)+'</div>':'')
+      +(ativa.gaErro?'<div style="font-size:10.5px;color:#ef6c00;margin-top:5px">⚠️ Não foi para o Google Agenda: '+eh(ativa.gaErro)
+          +' <button class="btn btn-o btn-sm" style="padding:2px 8px;font-size:10px;margin-left:5px" onclick="vtEnviarAgendaManual(\''+eh(ativa.id)+'\')">🗓️ Tentar de novo</button></div>':'')
+      +(ativa.googleAgenda&&ativa.googleAgenda.vtEventId?'<div style="font-size:10.5px;color:var(--text-dim);margin-top:4px">🗓️ na agenda da empresa</div>':'')
+      +'<div style="display:flex;gap:7px;margin-top:9px;flex-wrap:wrap">'
+      +(pode?'<button class="btn btn-o btn-sm" onclick="vtSolAbrir(\''+eh(ativa.id)+'\')">✏️ Reagendar</button>':'')
+      +(pode?'<button class="btn btn-o btn-sm" onclick="vtCancelar(\''+eh(ativa.id)+'\')">🚫 Cancelar VT</button>':'')
+      +(pode?'<button class="btn btn-o btn-sm" onclick="vtSolAbrir(\'\')">➕ Nova VT</button>':'')
+      +'</div></div>';
+  } else {
+    html+='<div style="font-size:11px;color:var(--text-dim);line-height:1.6;margin-bottom:8px">'
+      +'Nenhuma visita técnica solicitada para este orçamento.'
+      +(lista.length?' <b>'+lista.length+'</b> cancelada(s) no histórico.':'')
+      +'<br>A visita entra na <b>Agenda de Eventos</b> e na agenda da empresa no Google, com responsável nomeado.'
+      +'</div>'
+      +(pode?'<button class="btn btn-r btn-sm" onclick="vtSolAbrir(\'\')">🔎 Solicitar VT</button>'
+            :'<div style="font-size:10.5px;color:var(--text-muted);font-style:italic">Seu perfil não solicita visita técnica.</div>');
+  }
+
+  var antigas=lista.filter(function(v){ return !ativa || v.id!==ativa.id; });
+  if(antigas.length){
+    html+='<div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px">'
+      +'<div style="font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--text-dim);font-weight:700;margin-bottom:5px">Histórico</div>'
+      +antigas.map(function(v){
+        var s2=_vtSI(v.status);
+        return '<div style="font-size:10.5px;color:var(--text-dim);padding:3px 0;border-bottom:1px solid var(--border)">'
+          +'<span style="color:'+s2.cor+';font-weight:800">'+s2.ico+' '+s2.rot+'</span> · '
+          +eh(v.responsavelNome||'—')+(v.quando?' · '+_vtDataBR(v.quando):'')
+          +(v.motivoCancelamento?' · <i>'+eh(v.motivoCancelamento)+'</i>':'')+'</div>';
+      }).join('')
+      +'</div>';
+  }
+  corpo.innerHTML=html;
+}
+
+/* ── O formulário ──────────────────────────────────────────────────────── */
+
+function vtSolAbrir(vtId){
+  if(!_vtPodeSolicitar()){ alert('Seu perfil não pode solicitar visita técnica.'); return; }
+  var orcId=driveIdAtual||'';
+  if(!orcId){ alert('Salve o orçamento antes de solicitar a visita técnica.'); return; }
+  _vtOrcAtual=orcId;
+  var vt=vtId?vtPorId(orcId,vtId):null;
+  _vtEditando=vt?JSON.parse(JSON.stringify(vt)):null;
+
+  var sel=document.getElementById('vt-sol-resp');
+  sel.innerHTML='<option value="">— escolha o responsável —</option>'
+    +_vtResponsaveis().map(function(r){
+      return '<option value="'+eh(r.id)+'|'+eh(r.nome)+'"'
+        +((vt&&vt.responsavelNome===r.nome)?' selected':'')+'>'+eh(r.nome)
+        +(r.login?'':' (sem login)')+'</option>';
+    }).join('');
+
+  // Endereço pré-preenchido pelo local do evento; sem ele, o do cliente.
+  var endEvento=[gv('f-end-ev'),gv('f-num-ev'),gv('f-bairro-ev'),gv('f-cid-ev')].filter(Boolean).join(', ');
+  var endCli=[gv('f-end'),gv('f-endnum'),gv('f-bairro'),gv('f-cidade')].filter(Boolean).join(', ');
+  var local=gv('f-local');
+
+  document.getElementById('vt-sol-titulo').textContent=vt?'🔎 Reagendar Visita Técnica':'🔎 Solicitar Visita Técnica';
+  document.getElementById('vt-sol-sub').textContent=(gv('f-num')||'')+' · '+(gv('f-cliente')||'')
+    +(gv('f-nome-evento')?' — '+gv('f-nome-evento'):'');
+  document.getElementById('vt-sol-quando').value=(vt&&vt.quando)||'';
+  document.getElementById('vt-sol-end').value=(vt&&vt.endereco)||(local?(local+(endEvento?' — '+endEvento:'')):(endEvento||endCli));
+  document.getElementById('vt-sol-contato').value=(vt&&vt.contato)||gv('f-resp')||'';
+  document.getElementById('vt-sol-tel').value=(vt&&vt.contatoTel)||gv('f-resp-tel')||'';
+  document.getElementById('vt-sol-obs').value=(vt&&vt.obsSolicitacao)||'';
+  document.getElementById('vt-sol-erro').textContent='';
+  document.getElementById('vt-sol-ov').classList.add('open');
+}
+
+function vtSolFechar(){ document.getElementById('vt-sol-ov').classList.remove('open'); }
+
+async function vtSolConfirmar(){
+  var erro=document.getElementById('vt-sol-erro');
+  var resp=(document.getElementById('vt-sol-resp')||{}).value||'';
+  var quando=(document.getElementById('vt-sol-quando')||{}).value||'';
+  if(!resp){ erro.textContent='Escolha quem vai fazer a visita.'; return; }
+  if(!quando){ erro.textContent='Informe a data e a hora da visita.'; return; }
+  erro.textContent='';
+  var btn=document.getElementById('vt-sol-ok');
+  if(btn){ btn.disabled=true; btn.textContent='Gravando...'; }
+
+  var orcId=_vtOrcAtual;
+  var partes=resp.split('|');
+  var itens=vtDoOrcamento(orcId).slice();
+  var ehNova=!_vtEditando;
+  var vt=_vtEditando||{
+    id:'VT'+Date.now(),
+    orcamentoId:orcId,
+    orcNum:gv('f-num')||'',
+    cliente:gv('f-cliente')||'',
+    evento:gv('f-nome-evento')||'',
+    consultor:gv('f-cons')||'',
+    criadaEm:new Date().toISOString(),
+    criadaPor:(usuarioAtual&&usuarioAtual.nome)||'',
+    historico:[],
+    googleAgenda:{}
+  };
+  var antes={resp:vt.responsavelNome||'', quando:vt.quando||''};
+  vt.responsavelId=partes[0]||'';
+  vt.responsavelNome=partes[1]||'';
+  vt.quando=quando;
+  vt.endereco=(document.getElementById('vt-sol-end')||{}).value||'';
+  vt.contato=(document.getElementById('vt-sol-contato')||{}).value||'';
+  vt.contatoTel=(document.getElementById('vt-sol-tel')||{}).value||'';
+  vt.obsSolicitacao=(document.getElementById('vt-sol-obs')||{}).value||'';
+  // Com responsável e data, a visita já nasce AGENDADA: "solicitada" fica
+  // para quem pedir a VT sem saber ainda quem vai nem quando.
+  if(vt.status!=='realizada') vt.status=(vt.responsavelNome&&vt.quando)?'agendada':'solicitada';
+  vt.historico=(vt.historico||[]).concat([{
+    em:new Date().toLocaleString('pt-BR'),
+    por:(usuarioAtual&&usuarioAtual.nome)||'',
+    acao: ehNova ? 'solicitada'
+      : ('reagendada'+((antes.quando&&antes.quando!==vt.quando)?(' de '+_vtDataBR(antes.quando)):'')
+         +((antes.resp&&antes.resp!==vt.responsavelNome)?(' · responsável era '+antes.resp):''))
+  }]);
+
+  if(ehNova) itens.push(vt);
+  else itens=itens.map(function(v){ return v.id===vt.id?vt:v; });
+
+  var r=await _vtGravar(orcId, itens);
+  if(!r.ok){
+    if(btn){ btn.disabled=false; btn.textContent='✅ Solicitar visita'; }
+    erro.textContent='Não consegui gravar: '+r.erro;
+    return;
+  }
+  await _vtIndexAtualizar(orcId, itens);
+
+  // A agenda é o ponto do pedido ("cria o compromisso na agenda da Crazy
+  // Som"): falha nela não desfaz a VT, mas precisa aparecer na tela.
+  try{ await vtEnviarAgenda(orcId, vt.id); }catch(e){ /* registrado na própria VT */ }
+
+  if(btn){ btn.disabled=false; btn.textContent='✅ Solicitar visita'; }
+  vtSolFechar();
+  _vtRenderPainel(orcId);
+  if(typeof renderMontagemGate==='function') renderMontagemGate();
+  _toastMostrar('🔎 Visita técnica '+(ehNova?'solicitada':'reagendada')+' para '+_vtDataBR(vt.quando)+'.','ok',6000);
+}
+
+async function vtCancelar(vtId){
+  var orcId=driveIdAtual||'';
+  var vt=vtPorId(orcId,vtId);
+  if(!vt) return;
+  var motivo=prompt('Cancelar a visita técnica de '+(vt.responsavelNome||'—')+'?\n\nMotivo (fica registrado):','');
+  if(motivo===null) return;
+  vt.status='cancelada';
+  vt.motivoCancelamento=motivo||'sem motivo informado';
+  vt.canceladaPor=(usuarioAtual&&usuarioAtual.nome)||'';
+  vt.canceladaEm=new Date().toLocaleString('pt-BR');
+  vt.historico=(vt.historico||[]).concat([{em:vt.canceladaEm, por:vt.canceladaPor, acao:'cancelada: '+vt.motivoCancelamento}]);
+  var itens=vtDoOrcamento(orcId).map(function(v){ return v.id===vt.id?vt:v; });
+  var r=await _vtGravar(orcId, itens);
+  if(!r.ok){ alert('Não consegui gravar o cancelamento: '+r.erro); return; }
+  // Some da agenda da empresa, mas continua no histórico do orçamento.
+  try{ await vtRemoverDaAgenda(orcId, vt.id); }catch(e){}
+  _vtRenderPainel(orcId);
+  if(typeof renderMontagemGate==='function') renderMontagemGate();
+  _toastMostrar('Visita técnica cancelada.','',5000);
+}
+
+/* ── O índice: como a Agenda de Eventos enxerga TODAS as VTs ──────────────
+   O documento por orçamento é ótimo pra abrir um orçamento, e péssimo pra
+   montar um mês de agenda: seriam centenas de leituras. Então, junto de cada
+   gravação, uma cópia enxuta de cada VT vai para um índice único
+   (config/vtIndex) — só o que a grade precisa desenhar. O índice é derivado:
+   se algum dia divergir, o documento do orçamento é que manda.            */
+
+var VT_INDEX=[];
+var _vtIndexCarregado=false;
+
+async function vtIndexCarregar(){
+  try{
+    var snap=await fbDb.collection('config').doc('vtIndex').get();
+    VT_INDEX=(snap.exists&&snap.data()&&snap.data().itens)||[];
+  }catch(e){ console.warn('vtIndexCarregar:',e); VT_INDEX=[]; }
+  _vtIndexCarregado=true;
+  return VT_INDEX;
+}
+
+function _vtResumo(v){
+  return {id:v.id, orcamentoId:v.orcamentoId, orcNum:v.orcNum||'', cliente:v.cliente||'',
+          evento:v.evento||'', consultor:v.consultor||'', quando:v.quando||'',
+          responsavelNome:v.responsavelNome||'', endereco:v.endereco||'', status:v.status||''};
+}
+
+async function _vtIndexAtualizar(orcId, itens){
+  // Cancelada sai da agenda (o histórico dela fica no orçamento).
+  var vivas=(itens||[]).filter(function(v){ return v.status!=='cancelada'; }).map(_vtResumo);
+  VT_INDEX=VT_INDEX.filter(function(v){ return v.orcamentoId!==orcId; }).concat(vivas);
+  try{
+    await fbDb.collection('config').doc('vtIndex').set({itens:VT_INDEX, atualizadoEm:new Date().toISOString()});
+  }catch(e){ console.warn('_vtIndexAtualizar:',e); }
+}
+
+// Itens sintéticos da grade: têm a mesma forma que os itens de orçamento
+// (o, range, status) para os renderizadores não precisarem saber da diferença.
+function _vtItensDoDia(diaISO){
+  var cons=(document.getElementById('log-cons')||{}).value||'';
+  return (VT_INDEX||[]).filter(function(v){
+    if(String(v.quando||'').substring(0,10)!==diaISO) return false;
+    if(cons && v.consultor!==cons) return false;
+    return true;
+  }).map(function(v){
+    return {
+      __vt:v,
+      o:{__vt:v, driveId:v.orcamentoId,
+         form:{'f-cliente':v.cliente||'—',
+               'f-nome-evento':'🔎 VT'+(v.responsavelNome?' · '+v.responsavelNome:''),
+               'f-num':v.orcNum||'', 'f-cons':v.consultor||'',
+               'f-tipo':'Visita técnica', 'f-local':v.endereco||''},
+         dados:{}},
+      range:{inicio:diaISO, fim:diaISO},
+      status:{label:'VT', cor:LOG_FASE_COR.vt},
+      pendente:false, pendTexto:'', datasRuins:null
+    };
+  });
+}
+
+/* ── A VT no Google Agenda da empresa ─────────────────────────────────────
+   Nunca na agenda particular de ninguém: vai no mesmo calendário da Crazy
+   Som que já recebe montagem, evento e desmontagem, com o nome do
+   responsável no título — quem abre a agenda vê de quem é a visita.      */
+
+function _vtEventoGoogle(vt){
+  var cfg=(typeof GOOGLE_AGENDA_CONFIG!=='undefined'&&GOOGLE_AGENDA_CONFIG)||{};
+  var tit='VISITA TÉCNICA: '+(vt.cliente||'')+(vt.evento?' — '+vt.evento:'')
+          +(vt.responsavelNome?' ('+vt.responsavelNome+')':'');
+  return {tipo:'vt', summary:tit,
+          colorId:cfg.corVT||'5', eventLabelId:cfg.labelVT||'',
+          inicio:String(vt.quando||'').replace(' ','T')+':00',
+          duracaoHoras:2};
+}
+
+function _vtDescricaoGoogle(vt){
+  return ['Visita técnica — Crazy Som',
+          'Orçamento: '+(vt.orcNum||'—'),
+          'Cliente: '+(vt.cliente||'—'),
+          vt.evento?('Evento: '+vt.evento):'',
+          'Responsável pela visita: '+(vt.responsavelNome||'—'),
+          vt.contato?('Contato no local: '+vt.contato+(vt.contatoTel?' · '+vt.contatoTel:'')):'',
+          vt.obsSolicitacao?('\nO que conferir:\n'+vt.obsSolicitacao):''
+         ].filter(Boolean).join('\n');
+}
+
+async function vtEnviarAgenda(orcId, vtId, comPopup){
+  var vt=vtPorId(orcId, vtId);
+  if(!vt) return {ok:false};
+  var cfg=(typeof GOOGLE_AGENDA_CONFIG!=='undefined'&&GOOGLE_AGENDA_CONFIG)||{};
+  var registrar=async function(erro, ids){
+    vt.gaErro=erro||'';
+    if(ids) vt.googleAgenda=Object.assign({}, vt.googleAgenda||{}, ids);
+    var itens=vtDoOrcamento(orcId).map(function(v){ return v.id===vt.id?vt:v; });
+    await _vtGravar(orcId, itens);
+    await _vtIndexAtualizar(orcId, itens);
+    if(driveIdAtual===orcId) _vtRenderPainel(orcId);
+  };
+  if(!cfg.clientId||!cfg.calendarId){
+    await registrar('integração com o Google Agenda não configurada (Admin › Google Agenda)');
+    return {ok:false};
+  }
+  var token;
+  try{
+    // semPopup por padrão: gravar uma VT não deve abrir uma janela do Google
+    // do nada. Se a autorização tiver expirado, o painel mostra o aviso com
+    // o botão "Enviar para o Google" — aí sim o popup é esperado.
+    token=await googleAgendaObterToken(comPopup?{}:{semPopup:true});
+  }catch(e){
+    await registrar(String((e&&e.message)||e)==='autorizacao-google-necessaria'
+      ? 'falta autorizar o Google nesta sessão'
+      : String((e&&e.message)||e));
+    return {ok:false};
+  }
+  try{
+    var r=await _gaEnviarListaEventos([_vtEventoGoogle(vt)], _vtDescricaoGoogle(vt),
+            vt.endereco||'', vt.googleAgenda||{}, cfg.calendarId, token);
+    if(r.erros&&r.erros.length){ await registrar(r.erros.join(' · '), r.novosIds); return {ok:false}; }
+    await registrar('', r.novosIds);
+    return {ok:true};
+  }catch(e){
+    await registrar(String((e&&e.message)||e));
+    return {ok:false};
+  }
+}
+
+// Botão do painel quando o envio automático não deu (sessão sem autorização).
+async function vtEnviarAgendaManual(vtId){
+  var orcId=driveIdAtual||'';
+  var r=await vtEnviarAgenda(orcId, vtId, true);
+  _toastMostrar(r.ok?'🗓️ Visita técnica na agenda da empresa.':'Não consegui enviar para o Google Agenda — veja o aviso no painel.', r.ok?'ok':'', 6000);
+}
+
+async function vtRemoverDaAgenda(orcId, vtId){
+  var vt=vtPorId(orcId, vtId);
+  var evId=vt&&vt.googleAgenda&&vt.googleAgenda.vtEventId;
+  var itens=vtDoOrcamento(orcId);
+  await _vtIndexAtualizar(orcId, itens);
+  if(!evId) return;
+  var cfg=(typeof GOOGLE_AGENDA_CONFIG!=='undefined'&&GOOGLE_AGENDA_CONFIG)||{};
+  if(!cfg.calendarId) return;
+  try{
+    var token=await googleAgendaObterToken({semPopup:true});
+    await _gaExcluirEvento(cfg.calendarId, evId, token);
+    vt.googleAgenda.vtEventId='';
+    await _vtGravar(orcId, vtDoOrcamento(orcId).map(function(v){ return v.id===vt.id?vt:v; }));
+  }catch(e){ console.warn('vtRemoverDaAgenda:',e); }
+}
+
 var PRECOS_PADRAO=null;          // cópia intocada do que vem de fábrica
 var PRECOS_AJUSTES={};           // {sec:{nomeNormalizado:valor}} publicado
 
@@ -9801,7 +10319,7 @@ async function _entrarNoSistema(email, perfil, opts){
     var el=document.getElementById(btnId);
     if(el) el.style.display=dashTemAcesso(dashMap[btnId])?'':'none';
   });
-  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
   // Mostrar funil ANTES de aplicar permissões
   var nivelTemFunil=['adm','gerente','diretor','consultor','assistente'].includes(u.nivel)||dashTemAcesso('funil-card');
   if(nivelTemFunil){funilMostrarCard();setTimeout(function(){funilCarregarDados();},800);}
@@ -9882,7 +10400,7 @@ async function logout(forcado){
   document.getElementById('user-badge').style.display='none';
   document.getElementById('l-user').value='';document.getElementById('l-pass').value='';
   document.getElementById('l-err').textContent='';
-  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
 }
 
 // ── Trava de aprovação: download, contrato, OS e agenda só funcionam depois
@@ -10128,7 +10646,7 @@ async function aprovAcao(novo){
   // ao cliente e serve de referência pra comparar depois.
   if(novo==='aprovado') _evt.valores=_aprovValoresDe(snapshotAprovado);
   aprovHist.push(_evt);
-  aprovStatus=novo;renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+  aprovStatus=novo;renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
   if(novo==='analise'){
     driveStatus('⏳ Salvando automaticamente...','');
     try{
@@ -10238,7 +10756,7 @@ async function aprovAcaoInline(novo){
   if(novo==='aprovado') _evt.valores=_aprovValoresDe(snapshotAprovado);
   aprovHist.push(_evt);
   aprovStatus=novo;document.getElementById('aprov-inline-obs').value='';
-  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
   if(novo==='analise'){
     driveStatus('⏳ Salvando automaticamente...','');
     try{
@@ -10266,7 +10784,7 @@ async function enviarNegociacao(){
   aprovStatus='gerencial';
   document.getElementById('negociacao-obs').value='';
   document.getElementById('negociacao-box').style.display='none';
-  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
   if(driveIdAtual){
     driveStatus('⏳ Enviando solicitação ao gerente...','');
     try{await salvarNoDrive({mostrarStatus:true});}catch(e){alert('⚠️ Erro ao salvar: '+e.message);}
@@ -10872,7 +11390,7 @@ async function aprovAcaoLista(idx,novo,ev){
     var r=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'save',id:orc.driveId,numero:orc.form['f-num']||'SN',cliente:orc.form['f-cliente']||'SemCliente',data:orc.form['f-data']||new Date().toISOString().split('T')[0],dados:novoDados})});
     var d=await r.json();if(!d.ok)throw new Error(d.erro||'Erro ao salvar');
     if(typeof _driveCache!=='undefined') delete _driveCache[orc.driveId];
-    if(driveIdAtual===orc.driveId){aprovStatus=novo;aprovHist=novoHist;if(novo==='aprovado')snapshotAprovado=novoDados.snapshotAprovado;renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();}
+    if(driveIdAtual===orc.driveId){aprovStatus=novo;aprovHist=novoHist;if(novo==='aprovado')snapshotAprovado=novoDados.snapshotAprovado;renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();}
     carregarListaAprov(abaAprovAtual);
   }catch(e){alert('⚠️ Erro: '+e.message);}
 }
@@ -11918,7 +12436,7 @@ function calc(){
       subGeral.innerHTML=shtml;subGeral.style.display='block';
     }else{subGeral.style.display='none';}
   }
-  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
   _preencherValLiqCalculado();
   // Os badges de LED e de Equipamento acompanham a edição dos itens (m² muda
   // com largura/altura; a quantidade pedida muda com a qty de cada linha)
@@ -12450,7 +12968,7 @@ async function _rascunhoOferecerRecuperacao(){
     driveNumAtual=r.driveId?((r.dados.form&&r.dados.form['f-num'])||null):null;
     _ultimoDEquipAuto=null;_ultimoDiasAuto=null;
     buildTabs();setDS();setDSFim();calcDiariasAuto();calc();
-    renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+    renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
     setTimeout(function(){selImpVenda(finImposto||'cimp');_preencherValLiqCalculado();},50);
     setTimeout(aplicarPermissoes, 150);
     _carregandoOrc=false;
@@ -13479,7 +13997,7 @@ async function _driveCarregarDados(id,nome,somenteLeitura){
     _naoSalvo=false;
     // Resetar cache de diárias automáticas para forçar aplicação correta ao carregar
     _ultimoDEquipAuto=null;_ultimoDiasAuto=null;
-    buildTabs();setDS();setDSFim();calcDiariasAuto();calc();renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+    buildTabs();setDS();setDSFim();calcDiariasAuto();calc();renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
     setTimeout(function(){selImpVenda(finImposto||'cimp');_preencherValLiqCalculado();},50);
     setTimeout(aplicarPermissoes, 150);
     if(dados.form&&dados.form['f-doc'])clienteHistoricoBuscar(_clienteSoDigitos(dados.form['f-doc']),dados.form['f-doc']);
@@ -13728,7 +14246,7 @@ function carregar(input){
       });
     });
   }catch(e){}
-  calcDiariasAuto();calc();renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();alert('✅ Carregado!');
+  calcDiariasAuto();calc();renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();alert('✅ Carregado!');
     }catch(err){alert('⚠️ Arquivo inválido: '+err.message);}
     finally{setTimeout(function(){_carregandoOrc=false;},400);}
   };
@@ -13777,7 +14295,7 @@ async function limpar(){
   snapshotAnterior=null;
   snapshotAprovado=null;
   finParcelas=[];finObs='';finImposto='cimp';finNumVenda='';descDiscriminarPDF=true;(function(){var _e=document.getElementById('chk-desc-discriminar');if(_e)_e.checked=true;})();arredDiscriminarPDF=false;(function(){var _e=document.getElementById('chk-arred-discriminar');if(_e)_e.checked=false;})();comExtAtiva=true;comExtPct=0;aditivoDe=null;(function(){try{renderComissaoExterna();renderAditivoInfo();}catch(e){}})();
-  buildTabs();calcDiariasAuto();calc();renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+  buildTabs();calcDiariasAuto();calc();renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
   _atualizarBtnClonar();
   // Gerar número automático para o novo orçamento
   if(usuarioAtual) setTimeout(gerarNumeroAuto, 300);
@@ -14226,7 +14744,7 @@ async function clonarOrcamento(){
   // ── Manter forma de pagamento padrão se não havia (campo f-pgto já copiado do form original)
   // ── Renderizar tudo
   buildTabs();setDS();setDSFim();calcDiariasAuto();calc();
-  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
   setTimeout(function(){selImpVenda('cimp');_preencherValLiqCalculado();},50);
   setTimeout(aplicarPermissoes,150);
 
@@ -15447,7 +15965,7 @@ async function _resetarEstadoOrcamento(){
   snapshotAnterior=null;
   snapshotAprovado=null;
   finParcelas=[];finObs='';finImposto='cimp';finNumVenda='';descDiscriminarPDF=true;(function(){var _e=document.getElementById('chk-desc-discriminar');if(_e)_e.checked=true;})();arredDiscriminarPDF=false;(function(){var _e=document.getElementById('chk-arred-discriminar');if(_e)_e.checked=false;})();comExtAtiva=true;comExtPct=0;aditivoDe=null;(function(){try{renderComissaoExterna();renderAditivoInfo();}catch(e){}})();
-  buildTabs();calcDiariasAuto();calc();renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+  buildTabs();calcDiariasAuto();calc();renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
   _atualizarBtnClonar();
 }
 
@@ -17190,7 +17708,7 @@ async function _gaExcluirEvento(calendarId, eventId, token){
 // evento que não existe mais. Voltando para Venda Ganha depois (caso de
 // reagendamento), a automação recria tudo do zero, porque os IDs antigos são
 // apagados aqui.
-var _GA_ROTULO={montagemEventId:'Montagem', eventoEventId:'Evento', desmontagemEventId:'Desmontagem', preReservaEventId:'Pré-reserva'};
+var _GA_ROTULO={montagemEventId:'Montagem', eventoEventId:'Evento', desmontagemEventId:'Desmontagem', preReservaEventId:'Pré-reserva', vtEventId:'Visita Técnica'};
 
 /* ── Aditivo e Google Agenda: uma família, um conjunto de eventos ───────
    "quando carrega o aditivo para agenda está salvando e mantendo o antigo
@@ -19055,7 +19573,7 @@ function salvarComercial(){
   // Abrir financeiro se venda ganha
   if(comercialStatus==='ganha') setTimeout(function(){abrirFinanceiro();},300);
 
-  renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+  renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
 
   // Feedback visual no botão de registrar (sem alert bloqueante)
   var btnReg=document.querySelector('button[onclick="salvarComercial()"]');
@@ -24064,7 +24582,7 @@ async function cancelarAprovacao(){
   // existe mais e registrar anulações duplicadas no histórico.
   snapshotAprovado=null;
 
-  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+  renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
   driveStatus('↩️ Aprovação cancelada — orçamento voltou para Análise Técnica','ok');
   if(driveIdAtual){
     try{ await salvarNoDrive({mostrarStatus:false}); }catch(e){}
@@ -29883,7 +30401,9 @@ async function abrirLogistica(){
   document.getElementById('log-sub').textContent='Carregando dados...';
   await metasCarregarConsultoresNomes();
   await dashAtualizar(true);
-  document.getElementById('log-sub').textContent=_dashDados.length+' orçamentos carregados';
+  await vtIndexCarregar();
+  document.getElementById('log-sub').textContent=_dashDados.length+' orçamentos carregados'
+    +(VT_INDEX.length?(' · '+VT_INDEX.length+' visita(s) técnica(s)'):'');
 
   var elCons=document.getElementById('log-cons');
   elCons.innerHTML='<option value="">Todos</option>'+_metasNomes.map(function(n){return '<option value="'+eh(n)+'">'+eh(n)+'</option>';}).join('');
@@ -30151,6 +30671,7 @@ function _logEventoEhOperacao(o){
 }
 
 function _logFasesNoDia(o,diaISO){
+  if(o&&o.__vt) return (String(o.__vt.quando||'').substring(0,10)===diaISO)?['vt']:[];
   var f=(o&&o.form)||{};
   var fases=[];
   if(f['f-dm']){
@@ -30178,7 +30699,7 @@ function _logFaseNoDia(o,diaISO,preferida){
   return fases[0]||'evento';
 }
 
-var LOG_FASE_LABEL={montagem:'🔧 Montagem',evento:'🎪 Evento',desmontagem:'📦 Desmontagem'};
+var LOG_FASE_LABEL={montagem:'🔧 Montagem',evento:'🎪 Evento',desmontagem:'📦 Desmontagem',vt:'🔎 Visita Técnica'};
 
 // Pedido do usuário: "separe como fazemos na agenda google com as mesmas
 // cores montagem, evento e desmontagem" — cor PRINCIPAL de cada card/chip
@@ -30186,9 +30707,10 @@ var LOG_FASE_LABEL={montagem:'🔧 Montagem',evento:'🎪 Evento',desmontagem:'�
 // que já fazemos no Google Agenda (Montagem/Evento/Desmontagem em cores
 // bem distintas). O status (Fechado/Pré-reservado) continua visível via
 // badge/emoji, só não é mais a cor de destaque principal.
-var LOG_FASE_COR={montagem:'#039BE5',evento:'#D50000',desmontagem:'#8E24AA'};
+var LOG_FASE_COR={montagem:'#039BE5',evento:'#D50000',desmontagem:'#8E24AA',vt:'#F9A825'};
 
 function _logHorarioFase(o,fase){
+  if(o&&o.__vt) return String(o.__vt.quando||'').substring(11,16);
   var f=(o&&o.form)||{};
   if(fase==='montagem') return f['f-hm']||'';
   if(fase==='desmontagem') return f['f-hd']||'';
@@ -30383,7 +30905,8 @@ function _logItensDoDia(diaISO){
     if(fv && fases.indexOf(fv)<0) return false;
     return true;
   });
-  var ORDEM_FASE={montagem:0,evento:1,desmontagem:2};
+  if(!fv || fv==='vt') doDia=doDia.concat(_vtItensDoDia(diaISO));
+  var ORDEM_FASE={vt:-1,montagem:0,evento:1,desmontagem:2};
   doDia.sort(function(a,b){
     var fa=_logFaseNoDia(a.o,diaISO,fv), fb=_logFaseNoDia(b.o,diaISO,fv);
     if(ORDEM_FASE[fa]!==ORDEM_FASE[fb]) return ORDEM_FASE[fa]-ORDEM_FASE[fb];
@@ -37291,6 +37814,8 @@ async function permSalvar(){
   if(cancAprovEl) _permissoes[cargo]['cancelar-aprovacao']=cancAprovEl.checked;
   var libMontEl=document.getElementById('perm-liberar-montagem');
   if(libMontEl) _permissoes[cargo]['liberar-montagem']=libMontEl.checked;
+  var vtSolEl=document.getElementById('perm-vt-solicitar');
+  if(vtSolEl) _permissoes[cargo]['vt-solicitar']=vtSolEl.checked;
   var inadEl=document.getElementById('perm-fin-inadimplente');
   if(inadEl) _permissoes[cargo]['fin-inadimplente']=inadEl.checked;
   var anxAddEl=document.getElementById('perm-anexar-arquivo');
@@ -37568,6 +38093,12 @@ function permRenderizar(){
     +'<input type="checkbox" id="perm-liberar-montagem"'+(perm['liberar-montagem']===true?' checked':'')+' style="width:14px;height:14px;cursor:pointer"> 🔓 Pode Liberar Montagem Manualmente'
     +'</label>'
     +'<div style="font-size:10px;color:var(--text-muted);margin-top:4px;margin-left:22px">Permite liberar a Montagem mesmo sem todos os requisitos cumpridos (contrato assinado, entrada paga, nº da venda no Conta Azul) — e também revogar essa liberação. Use em casos como pagamento combinado por fora do sistema ou urgência do cliente. Exige uma justificativa, gravada com data e autor no histórico do orçamento. Vem DESMARCADA por padrão. Gerência, Diretoria e Administradores já podem sempre.</div>'
+    +'</div>'
+    +'<div style="background:#0d1407;border:1px solid #f9a825;border-radius:6px;padding:10px 12px;margin-bottom:10px">'
+    +'<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:11px;color:#f9a825;font-weight:800;text-transform:uppercase">'
+    +'<input type="checkbox" id="perm-vt-solicitar"'+(perm['vt-solicitar']===true?' checked':'')+' style="width:14px;height:14px;cursor:pointer"> 🔎 Pode Solicitar Visita Técnica'
+    +'</label>'
+    +'<div style="font-size:10px;color:var(--text-muted);margin-top:4px;margin-left:22px">Permite pedir a visita técnica de um orçamento, escolher quem vai e marcar a data — o compromisso entra na Agenda de Eventos e na agenda da empresa no Google. Também permite reagendar e cancelar (o cancelamento guarda o motivo e fica no histórico). Vem DESMARCADA por padrão. Gerência, Diretoria e Administradores já podem sempre.</div>'
     +'</div>'
     +'<div style="background:#1a1206;border:1px solid #ef6c00;border-radius:6px;padding:10px 12px;margin-bottom:10px">'
     +'<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:11px;color:#ffb74d;font-weight:800;text-transform:uppercase">'
@@ -43821,7 +44352,7 @@ document.getElementById('f-data').value=new Date().toISOString().split('T')[0];
 // Ou seja: todo carregamento inicial estava rodando 2x (1 tentativa inútil
 // aqui + 1 real no login), dobrando à toa o tempo de carregamento de dados
 // a cada login. Ver a lista completa dessas chamadas dentro de doLogin().
-calcDiariasAuto();calc();renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();
+calcDiariasAuto();calc();renderStatusOrc();renderAprovInline();renderComercial();renderContrato();renderCreditoPanel();renderMontagemGate();renderFinanceiroInline();if(typeof anxRenderizar==='function')anxRenderizar();if(typeof renderVTPanel==='function')renderVTPanel();
 // Auto-save a cada 3 minutos se houver alterações não salvas e orçamento já tiver ID no Drive
 setInterval(function(){
   if(_naoSalvo && driveIdAtual && usuarioAtual && !_aprovSimulacaoPendente()){
