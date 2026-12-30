@@ -2898,7 +2898,7 @@ tr.fk-linha-alterada td{border-top:1px solid #ffb74d;border-bottom:1px solid #ff
       </div>
     </div>
 
-    <div style="font-size:10px;color:var(--text-dim);margin-bottom:8px"><span style="color:#ff8a8a;font-weight:800">⚠️ = Liberação de Montagem pendente</span> (passe o mouse para ver o que falta) &nbsp; · &nbsp; 🟢 Fechado &nbsp; 🟡 Pré-reservado (só entra aqui quem já tem uma pré-reserva criada de verdade no Google Agenda via 📌 Pré-Agenda — estar em negociação sozinho não segura a data) &nbsp; · &nbsp; cor da barra/chip = fase (<span style="color:#039BE5;font-weight:800">azul=Montagem</span>, <span style="color:#D50000;font-weight:800">vermelho=Evento</span>, <span style="color:#8E24AA;font-weight:800">roxo=Desmontagem</span>) — mesma separação por cor que usamos no Google Agenda &nbsp; · &nbsp; a barra cobre de Montagem a Desmontagem (ou só o dia do Evento, quando não há montagem/desmontagem configuradas)</div>
+    <div style="font-size:10px;color:var(--text-dim);margin-bottom:8px"><span style="color:#ff8a8a;font-weight:800">⚠️ = Liberação de Montagem pendente</span> (passe o mouse para ver o que falta) &nbsp; · &nbsp; 🟢 Fechado &nbsp; 🟡 Pré-reservado (só entra aqui quem já tem uma pré-reserva criada de verdade no Google Agenda via 📌 Pré-Agenda — estar em negociação sozinho não segura a data) &nbsp; · &nbsp; cor da barra/chip = fase (<span style="color:#039BE5;font-weight:800">azul=Montagem</span>, <span style="color:#D50000;font-weight:800">vermelho=Evento</span>, <span style="color:#8E24AA;font-weight:800">roxo=Desmontagem</span>) — mesma separação por cor que usamos no Google Agenda &nbsp; · &nbsp; o evento aparece nos dias em que há <b>operação</b>: montagem, dias de evento e desmontagem. Sem técnico lançado, os dias entre a montagem e a desmontagem não entram — o equipamento está instalado, mas ninguém vai ao local</div>
 
     <div id="log-corpo"><div class="dash-loading">⏳ Carregando dados...</div></div>
   </div>
@@ -8850,50 +8850,215 @@ function lpPDF(id){
 }
 function lpPDFEditor(){ if(_lpEditando) _lpGerarPDF(_lpEditando); }
 
+/* O PDF é paginado de verdade, medindo as linhas no navegador antes de
+   gerar — e não deixado à sorte da quebra automática.
+
+   Pelo que o Fabiano recebeu na primeira versão: o título da seção caía no
+   pé da página, três itens embaixo dele e o resto virando a folha sem
+   dizer de que seção era. Num documento que vai para o cliente, isso é o
+   que se lê primeiro.
+
+   Agora, no documento aberto, um script mede cada linha e só então monta
+   as páginas: título de seção nunca fica sozinho no pé, seção que atravessa
+   a virada reaparece com "(continuação)", e cada página leva cabeçalho e
+   rodapé com a numeração.                                               */
 function _lpGerarPDF(L){
   var secs=_lpSecsCatalogo();
-  var corpo='', n=0;
+  var blocos='', n=0;
   secs.forEach(function(sec){
     var itens=_lpCatalogoSecao(sec).filter(function(it){ return _lpPrecoItem(L,sec,it.n)!==null; });
     if(!itens.length) return;
-    corpo+='<tr><td colspan="2" class="sec">'+eh(_lpSecRot(sec))+'</td></tr>';
+    blocos+='<div class="sec" data-sec="'+eh(_lpSecRot(sec))+'">'+eh(_lpSecRot(sec))+'</div>';
     itens.forEach(function(it){
       n++;
-      corpo+='<tr><td>'+eh(it.n)+'</td><td class="v">'+_precoFmt(_lpPrecoItem(L,sec,it.n))+'</td></tr>';
+      blocos+='<div class="lin" data-sec="'+eh(_lpSecRot(sec))+'">'
+        +'<span class="nm">'+eh(it.n)+'</span>'
+        +'<span class="vl">'+_precoFmt(_lpPrecoItem(L,sec,it.n))+'</span></div>';
     });
   });
   if(!n){ alert('Esta lista está vazia.'); return; }
 
   var hoje=new Date().toLocaleDateString('pt-BR');
-  var html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lista de Preços</title>'
-    +'<style>'
-    +'*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#222}'
-    +'#pw{width:190mm;padding:12mm 10mm;margin:0 auto}'
-    +'h1{font-size:17px;margin:0 0 2px;color:#c62828}'
-    +'.sub{font-size:11px;color:#555;margin:0 0 2px}'
-    +'.cli{font-size:13px;font-weight:bold;margin:10px 0 2px}'
-    +'.obs{font-size:10.5px;color:#555;margin-bottom:8px}'
-    +'table{width:100%;border-collapse:collapse;font-size:10.5px}'
-    +'td{padding:3.5px 6px;border-bottom:1px solid #e6e6e6}'
-    +'td.v{text-align:right;white-space:nowrap;font-weight:bold;width:34mm}'
-    +'td.sec{background:#f0f0f0;font-weight:bold;font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:#c62828;padding:5px 6px;border-bottom:1px solid #ccc}'
-    +'tr{page-break-inside:avoid}'
-    +'.rod{margin-top:12px;font-size:9px;color:#777;line-height:1.5;border-top:1px solid #ddd;padding-top:6px}'
-    +'</style></head><body><div id="pw">'
-    +'<h1>CRAZY SOM AUDIOVISUAIS</h1>'
+  var cab='<h1>CRAZY SOM AUDIOVISUAIS</h1>'
     +'<p class="sub">Lista de preços — valores por diária, em reais</p>'
     +'<div class="cli">'+eh(L.cliNome||'')+(L.cliDoc?' · '+eh(L.cliDoc):'')+'</div>'
-    +(L.obs?'<div class="obs">'+eh(L.obs)+'</div>':'')
-    +'<table>'+corpo+'</table>'
-    +'<div class="rod">Emitida em '+hoje+((L.hist&&L.hist.length)?' · último reajuste: '+eh(L.hist[L.hist.length-1].desc||''):'')+'.<br>'
-    +'Valores exclusivos deste cliente. Itens não listados seguem a tabela vigente da Crazy Som.</div>'
-    +'</div>'
+    +(L.obs?'<div class="obs">'+eh(L.obs)+'</div>':'');
+  var rodTxt='Emitida em '+hoje+((L.hist&&L.hist.length)?' · último reajuste: '+eh(L.hist[L.hist.length-1].desc||''):'')
+    +' · Valores exclusivos de '+eh(L.cliNome||'')+'. Itens não listados seguem a tabela vigente da Crazy Som.';
+
+  var html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lista de Preços</title>'
+    +'<style>'
+    +'*{box-sizing:border-box}'
+    +'body{margin:0;background:#525659;font-family:Arial,Helvetica,sans-serif;color:#222}'
+    +'#origem{position:absolute;left:-9999px;top:0;width:190mm}'
+    // Cada .pg é exatamente uma página: a altura fixa é o que garante que a
+    // quebra caia onde foi calculada, e não onde o renderizador decidir.
+    +'.pg{width:190mm;height:277mm;background:#fff;margin:0 auto;padding:0 0 0 0;position:relative;overflow:hidden;display:flex;flex-direction:column}'
+    +'.pg-cab{flex:0 0 auto;padding:0 2mm 3mm}'
+    +'.pg-corpo{flex:1 1 auto;overflow:hidden;padding:0 2mm}'
+    +'.pg-rod{flex:0 0 auto;padding:2mm 2mm 0;border-top:1px solid #ddd;font-size:8px;color:#777;line-height:1.45;display:flex;gap:8px;align-items:flex-end}'
+    +'.pg-rod .num{margin-left:auto;white-space:nowrap;font-weight:bold;color:#555}'
+    +'h1{font-size:17px;margin:0 0 2px;color:#c62828}'
+    +'.sub{font-size:11px;color:#555;margin:0}'
+    +'.cli{font-size:13px;font-weight:bold;margin:9px 0 1px}'
+    +'.obs{font-size:10.5px;color:#555}'
+    +'.cont{font-size:10px;color:#777;margin:0 0 3px;padding-top:1px}'
+    +'.sec{background:#f0f0f0;font-weight:bold;font-size:10px;text-transform:uppercase;letter-spacing:.6px;'
+        +'color:#c62828;padding:5px 6px;border-bottom:1px solid #ccc;margin-top:7px}'
+    +'.sec:first-child{margin-top:0}'
+    +'.lin{display:flex;align-items:baseline;gap:8px;font-size:10.5px;padding:3.5px 6px;border-bottom:1px solid #e9e9e9}'
+    +'.lin .nm{flex:1 1 auto}'
+    +'.lin .vl{flex:0 0 34mm;text-align:right;font-weight:bold;white-space:nowrap}'
+    +'</style></head><body>'
+    +'<div id="origem">'+blocos+'</div>'
+    +'<div id="pw"></div>'
     +'<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"><\/script>'
-    +'<script>window.onload=function(){'
-    +'var opt={margin:0,filename:'+JSON.stringify(_lpNomeArquivo(L))+',image:{type:"jpeg",quality:.96},'
-    +'html2canvas:{scale:2,useCORS:true},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},'
-    +'pagebreak:{mode:["css","legacy"]}};'
-    +'html2pdf().set(opt).from(document.getElementById("pw")).save().then(function(){setTimeout(function(){window.close();},800);});'
+    +'<script>'
+    +'var CAB='+JSON.stringify(cab)+', ROD='+JSON.stringify(rodTxt)+', CLI='+JSON.stringify(L.cliNome||'')+';'
+    +'function novaPg(primeira, secCont){'
+    +'  var pg=document.createElement("div"); pg.className="pg";'
+    +'  var c=document.createElement("div"); c.className="pg-cab";'
+    +'  c.innerHTML = primeira ? CAB'
+    +'    : ("<div class=\\"cli\\" style=\\"margin-top:0\\">"+CLI+"</div>");'
+    +'  var b=document.createElement("div"); b.className="pg-corpo";'
+    +'  var r=document.createElement("div"); r.className="pg-rod";'
+    +'  r.innerHTML="<span>"+ROD+"</span><span class=\\"num\\"></span>";'
+    +'  pg.appendChild(c); pg.appendChild(b); pg.appendChild(r);'
+    +'  document.getElementById("pw").appendChild(pg);'
+    +'  if(secCont) b.appendChild(cabCont(secCont));'
+    +'  return b;'
+    +'}'
+    +'function cabCont(nome){'
+    +'  var t=document.createElement("div"); t.className="sec cont-sec";'
+    +'  t.setAttribute("data-sec",nome); t.style.marginTop="0";'
+    +'  t.innerHTML=nome+" <span style=\\"font-weight:normal;text-transform:none;letter-spacing:0;color:#888\\">(continuação)</span>";'
+    +'  return t;'
+    +'}'
+    +'function estoura(b){ return b.scrollHeight > b.clientHeight; }'
+    +'function corpoDe(pg){ return pg.querySelector(".pg-corpo"); }'
+    +'function pgs(){ return Array.prototype.slice.call(document.querySelectorAll("#pw .pg")); }'
+    /* Primeira passada: enche as páginas na ordem. A conta de altura aqui é
+       aproximada de propósito — a passada seguinte é que garante o resultado,
+       medindo a página pronta. Tentar acertar de primeira foi o que deixou
+       linha passando 3px do fim da folha, cortada ao meio. */
+    +'function encher(){'
+    +'  var origem=document.getElementById("origem");'
+    +'  var itens=Array.prototype.slice.call(origem.children);'
+    +'  var corpo=novaPg(true,null), i=0;'
+    +'  while(i<itens.length){'
+    +'    var el=itens[i];'
+    +'    corpo.appendChild(el);'
+    +'    if(estoura(corpo)){'
+    +'      origem.appendChild(el);'
+    +'      corpo=novaPg(false,null);'
+    +'      corpo.appendChild(el);'
+    +'    }'
+    +'    i++;'
+    +'  }'
+    +'}'
+    /* Segunda passada: a página pronta é medida e o que passou do fim vai
+       para a seguinte. Como caminha para a frente, o empurrão em cadeia se
+       resolve sozinho. */
+    +'function ajustar(){'
+    +'  var lista=pgs(), mov=0;'
+    +'  for(var i=0;i<lista.length;i++){'
+    +'    var c=corpoDe(lista[i]), guarda=0;'
+    +'    while(c.children.length>1 && estoura(c) && guarda++<400){ mov++;'
+    +'      var u=c.lastElementChild;'
+    +'      var prox=lista[i+1];'
+    +'      if(!prox){ novaPg(false,null); lista=pgs(); prox=lista[i+1]; }'
+    +'      var cp=corpoDe(prox);'
+    +'      cp.insertBefore(u, cp.firstChild);'
+    +'    }'
+    +'  }'
+    +'  return mov;'
+    +'}'
+    /* Terceira: título de seção nunca fecha a página — sozinho no pé, ele
+       anuncia uma lista que só começa na folha seguinte. */
+    +'function tirarOrfaos(){'
+    +'  var lista=pgs();'
+    +'  for(var i=0;i<lista.length;i++){'
+    +'    var c=corpoDe(lista[i]);'
+    /* Um título com uma ou duas linhas embaixo no pé da folha fica pior do
+       que começar a seção na página seguinte. Três já se lê como lista. */
+    +'    var cauda=[], el=c.lastElementChild;'
+    +'    while(el && el.className==="lin" && cauda.length<3){ cauda.unshift(el); el=el.previousElementSibling; }'
+    +'    var ehTitulo = el && el.className.indexOf("sec")===0;'
+    +'    if(!(ehTitulo && cauda.length<3)) continue;'
+    +'    var prox=lista[i+1];'
+    +'    if(!prox){ if(!cauda.length) c.removeChild(el); continue; }'
+    +'    var cp=corpoDe(prox);'
+    +'    for(var k=cauda.length-1;k>=0;k--) cp.insertBefore(cauda[k], cp.firstChild);'
+    +'    cp.insertBefore(el, cp.firstChild);'
+    +'  }'
+    +'}'
+    /* Quarta: a página que começa no meio de uma seção recebe o título de
+       volta, com "(continuação)" — é o que faltava para o leitor saber do
+       que é aquela coluna de preços. */
+    +'function limparConts(){'
+    +'  Array.prototype.slice.call(document.querySelectorAll("#pw .cont-sec"))'
+    +'    .forEach(function(e){ e.parentNode.removeChild(e); });'
+    +'}'
+    +'function recolocarCabecalhos(){'
+    +'  pgs().forEach(function(pg,idx){'
+    +'    var c=corpoDe(pg);'
+    +'    var p=c.firstElementChild;'
+    +'    if(!p) return;'
+    /* Um "(continuação)" seguido do título de uma seção nova não continua
+       nada: ele sobrou de um empurrão da página anterior. */
+    +'    while(p && p.className.indexOf("cont-sec")>=0 && p.nextElementSibling'
+    +'          && p.nextElementSibling.className.indexOf("sec")===0){'
+    +'      c.removeChild(p); p=c.firstElementChild;'
+    +'    }'
+    +'    if(!p) return;'
+    +'    if(p.className.indexOf("sec")===0){ p.style.marginTop="0"; return; }'
+    +'    if(idx===0) return;'
+    +'    var nome=p.getAttribute("data-sec")||"";'
+    +'    if(nome) c.insertBefore(cabCont(nome), p);'
+    +'  });'
+    +'}'
+    +'function numerar(){'
+    +'  var lista=pgs();'
+    +'  lista.forEach(function(pg,i){'
+    +'    pg.querySelector(".pg-rod .num").textContent="pág "+(i+1)+" de "+lista.length;'
+    +'  });'
+    +'}'
+    +'function paginar(){'
+    +'  encher();'
+    /* Repõe os títulos e mede de novo até nada mais precisar mudar de
+       página. Limpar os "(continuação)" no início de cada volta é o que
+       impede que eles se acumulem — foi assim que apareceram três seguidos
+       na mesma folha. */
+    +'  for(var t=0;t<6;t++){'
+    +'    limparConts();'
+    +'    ajustar();'
+    +'    tirarOrfaos();'
+    +'    ajustar();'
+    +'    recolocarCabecalhos();'
+    +'    if(ajustar()===0) break;'
+    +'  }'
+    +'  pgs().forEach(function(pg){'
+    +'    if(corpoDe(pg).children.length===0) pg.parentNode.removeChild(pg);'
+    +'  });'
+    +'  numerar();'
+    +'}'
+    +'function gerar(){'
+    +'  var opt={margin:10,filename:'+JSON.stringify(_lpNomeArquivo(L))+',image:{type:"jpeg",quality:.96},'
+    +'  html2canvas:{scale:2,useCORS:true},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},'
+    +'  pagebreak:{mode:["css","legacy"],before:".pg",avoid:[".lin",".sec"]}};'
+    +'  html2pdf().set(opt).from(document.getElementById("pw")).save().then(function(){setTimeout(function(){window.close();},900);});'
+    +'}'
+    /* A conta de altura muda alguns pixels depois que a fonte termina de
+       carregar — e foi o que fez a última linha passar 3px do fim da folha
+       na primeira tentativa. Pagina com tudo assentado e confere de novo
+       antes de gerar. */
+    +'function iniciar(){'
+    +'  paginar();'
+    +'  requestAnimationFrame(function(){ paginar(); gerar(); });'
+    +'}'
+    +'window.onload=function(){'
+    +'  if(document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ setTimeout(iniciar,60); });'
+    +'  else setTimeout(iniciar,60);'
     +'};<\/script></body></html>';
 
   var w=window.open('','_blank');
@@ -19559,18 +19724,39 @@ function _gaLinhaPreReserva(ga){
   return '<div style="font-size:10.5px;color:var(--text-dim);padding:2px 0;opacity:.7">— Pré-reserva: não se aplica neste momento</div>';
 }
 
+/* Sem técnico lançado, o EVENTO não é criado no Google Agenda de propósito
+   (ver _logEventoEhOperacao e o aviso "Sem técnico lançado" no orçamento).
+   O painel, porém, continuava cobrando os três eventos e gritava "VENDA
+   GANHA, MAS O EVENTO NÃO ESTÁ NA AGENDA" num orçamento em que montagem e
+   desmontagem estavam lá e tudo estava certo. Alarme falso em tela
+   vermelha é pior do que alarme nenhum: ensina a ignorar o aviso.        */
+function _gaEventoEhOperacaoAtual(){
+  try{ return _logEventoEhOperacao({form:getForm(), dados:{state:state}}); }
+  catch(e){ return true; }
+}
+
 function _gaPainelHTML(){
   var ga=(typeof orcAtualGoogleAgenda!=='undefined'&&orcAtualGoogleAgenda)||{};
   var temData=_GA_TIPOS_PAINEL.some(function(t){ return !!gv(t.campo); });
   if(!temData) return '';
+  var ehOper=_gaEventoEhOperacaoAtual();
+  function _cobra(t){ return !!gv(t.campo) && (t.chave!=='eventoEventId' || ehOper); }
   var linhas=_GA_TIPOS_PAINEL.map(function(t){
     var data=gv(t.campo);
     if(!data) return '<div style="font-size:10.5px;color:var(--text-dim);padding:2px 0;opacity:.7">— '+t.rotulo+': sem data no orçamento</div>';
+    if(t.chave==='eventoEventId' && !ehOper){
+      if(ga[t.chave]){
+        return '<div style="font-size:10.5px;padding:2px 0;color:#ffa726">⚠️ '+t.rotulo+' — '+fD(data)
+          +' <b>ainda na agenda</b> sem técnico lançado — sai no próximo envio.</div>';
+      }
+      return '<div style="font-size:10.5px;padding:2px 0;color:var(--text-dim)">🔧 '+t.rotulo+' — '+fD(data)
+        +': sem técnico, não vai para a agenda (só montagem e desmontagem).</div>';
+    }
     var ok=!!ga[t.chave];
     return '<div style="font-size:10.5px;padding:2px 0;color:'+(ok?'var(--text-dim)':'#ef5350')+'">'
       +(ok?'✅':'❌')+' '+t.rotulo+' — '+fD(data)+(ok?'':' <b>não está na agenda</b>')+'</div>';
   }).join('')+_gaLinhaPreReserva(ga);
-  var faltando=_GA_TIPOS_PAINEL.filter(function(t){ return gv(t.campo) && !ga[t.chave]; }).length;
+  var faltando=_GA_TIPOS_PAINEL.filter(function(t){ return _cobra(t) && !ga[t.chave]; }).length;
   var enviado=_GA_TIPOS_PAINEL.some(function(t){ return !!ga[t.chave]; });
   var temPreReserva=!!ga.preReservaEventId;
   var erro=ga.ultimoErro;
@@ -19639,9 +19825,16 @@ async function _gaConferirAgenda(){
 
   var tarjaEsperada=!!_montagemTarjaTexto();
   var relatorio=[], problemas=0;
+  var _ehOperConf=_gaEventoEhOperacaoAtual();
   for(var i=0;i<_GA_TIPOS_PAINEL.length;i++){
     var t=_GA_TIPOS_PAINEL[i], data=gv(t.campo);
     if(!data){ relatorio.push('— '+t.rotulo+': sem data no orçamento (não vai pra agenda).'); continue; }
+    // Mesma regra do painel: sem técnico, o EVENTO não deve existir.
+    if(t.chave==='eventoEventId' && !_ehOperConf){
+      if(ga[t.chave]){ relatorio.push('⚠️ '+t.rotulo+' ('+fD(data)+'): ainda na agenda sem técnico lançado — sai no próximo envio.'); problemas++; }
+      else relatorio.push('🔧 '+t.rotulo+' ('+fD(data)+'): sem técnico, não vai pra agenda (só montagem e desmontagem).');
+      continue;
+    }
     if(!ga[t.chave]){ relatorio.push('❌ '+t.rotulo+' ('+fD(data)+'): NUNCA foi criado na agenda.'); problemas++; continue; }
     var r=await _concChecarEventoAoVivo(ga[t.chave], data, token);
     if(r.motivo==='apagado'){ relatorio.push('❌ '+t.rotulo+' ('+fD(data)+'): foi apagado direto na agenda.'); problemas++; continue; }
@@ -30109,9 +30302,18 @@ function _logItensDoDia(diaISO){
   var fv=elFase?(elFase.value||''):'';
   var doDia=(window._logItens||[]).filter(function(it){
     if(diaISO<it.range.inicio || diaISO>it.range.fim) return false;
+    var fases=_logFasesNoDia(it.o,diaISO);
+    /* Dia dentro do período do orçamento mas SEM fase nenhuma é dia em que
+       ninguém vai ao local: o equipamento está instalado e só. Antes ele
+       aparecia na grade porque o período vai da montagem à desmontagem, e
+       o card saía vermelho de "Evento" — justamente o que o Fabiano pediu
+       para tirar ("deve constar somente na data de montagem e desmontagem").
+       O período continua inteiro onde ele importa: na reserva de
+       equipamento e de painel, que leem _logRangeEvento. */
+    if(!fases.length) return false;
     // Basta o dia TER a fase pedida — um mesmo dia pode ser fim de evento e
     // desmontagem ao mesmo tempo.
-    if(fv && _logFasesNoDia(it.o,diaISO).indexOf(fv)<0) return false;
+    if(fv && fases.indexOf(fv)<0) return false;
     return true;
   });
   var ORDEM_FASE={montagem:0,evento:1,desmontagem:2};
